@@ -5,7 +5,7 @@ data <- read.csv("data.csv")
 filtered_data = data %>%
   filter(league %in% c("FRA-Ligue 1", "ESP-La Liga", "ENG-Premier League")) %>% 
   select(-contains("fifa")) %>%
-  select(player, team, league, pos, age,
+  select(player, born, multi_club, team, league, pos, age,
   playing_time_min, playing_time_mp,
   fb_gls, fb_ast, fb_sot_pct, fb_g_sh,
   np_xg_p90, xa_p90, xg_chain_p90, shots_p90,
@@ -113,9 +113,14 @@ performance_vars <- c(
   "possessionLost_p90", "touches_p90", "wasFouled_p90"
 )
 
+filtered_data %>%
+  group_by(player) %>%
+  filter(n() > 1, n_distinct(age) > 1) %>%
+  select(player, team, league, age, playing_time_min)
+
 cleaned_data <- cleaned_data %>%
   mutate(original_min = playing_time_min) %>%
-  group_by(player) %>%
+  group_by(player, born) %>%
   summarise(
     team = paste(unique(team), collapse = ", "),
     league = paste(unique(league), collapse = ", "),
@@ -203,3 +208,7 @@ sum(!complete.cases(cleaned_data[performance_vars]))
 #We check that we have taken out every single NA value
 
 #Prueba Iker
+
+cleaned_data %>% filter(player %in% c("Nicolás González", "David López"))
+
+## Los dos Nicolas Gonzales tienen los mismo valooes en xG/xA/shots, supongo datasetak nahasteatik.
