@@ -202,4 +202,4 @@ cleaned_data <- cleaned_data %>%
 sum(!complete.cases(cleaned_data[performance_vars]))
 #We check that we have taken out every single NA value
 
-
+#Prueba Iker
