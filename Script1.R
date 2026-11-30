@@ -212,3 +212,36 @@ sum(!complete.cases(cleaned_data[performance_vars]))
 cleaned_data %>% filter(player %in% c("Nicolás González", "David López"))
 
 ## Los dos Nicolas Gonzales tienen los mismo valooes en xG/xA/shots, supongo datasetak nahasteatik.
+
+
+cleaned_data <- cleaned_data %>%
+  mutate(
+    tackles_won_p90 = if_else(is.infinite(tackles_won_p90), NA, tackles_won_p90)
+  )
+#after trying to compute PCA for the first time, we found an error, in which tackles_won_p90 had an infinite value.
+#therefore, we needed to take it away.
+
+cleaned_data <- cleaned_data %>%
+  group_by(pos) %>%
+  mutate(
+    tackles_won_p90 = if_else(
+      is.na(tackles_won_p90),
+      mean(tackles_won_p90, na.rm = TRUE),
+      tackles_won_p90
+    )
+  ) %>%
+  ungroup()
+
+#we computed the same method as before, first setting the infinite value to NA so that we could take it away.
+scaled_data = scale(cleaned_data[performance_vars])
+#we need to standardize the variables, given that they are in different scales. in this case, the previously 
+#identified `performance_vars` are the ones affected by this, the numeric variables which we are going to use 
+#for subsequent analysis.
+
+sum(is.na(scaled_data))
+#now, after scaling, we prove that we have no NA's.
+
+
+
+pca = prcomp(scaled_data, center = FALSE, scale. = FALSE)
+summary(pca)
