@@ -245,3 +245,25 @@ sum(is.na(scaled_data))
 
 pca = prcomp(scaled_data, center = FALSE, scale. = FALSE)
 summary(pca)
+
+
+library(ggplot2)
+#grafico del pca para ver si un defensa juega estadísticamente como un defensa y un delantero como un delantero, o si cada uno hace hace datos distintos
+datos_pca <- as.data.frame(pca$x[, 1:2])
+datos_pca$pos <- cleaned_data$pos
+
+ggplot(datos_pca, aes(x = PC1, y = PC2, color = pos)) +
+  geom_point(size = 2, alpha = 0.7) +
+  labs(title = "Jugadores según PC1 y PC2", 
+       x = "PC1 (Ofensivo vs Defensivo)", 
+       y = "PC2 (Creación vs Finalización)") +
+  theme_minimal()
+#------explicacion grafo----
+#vemos q is q diferencia claramente los defensas verdes (comportamientos defensivos (abajo derecha)) y los delanteros rojos(medio izquierda)
+#los centrocampistas estan por todos lados, porq hacen un poco cada uno a su bola, unos mas defensibos otros mas ofensivos ---- Ser MF no determina tu estilo de juego
+#en Y (PC2), se ven tipos distintos de jugadores, aunq sean de la misma posicion tienen perfiles algo distintos (unos creacion otros finalizacion)
+#------------------------
+
+#While traditional positions give us a good starting point, the heavy overlap between players shows that position labels alone are not enough. 
+#Therefore, the logical next step is to use K-Means clustering to discover the actual playing styles in the data, without telling the algorithm their positions in advance.
+
