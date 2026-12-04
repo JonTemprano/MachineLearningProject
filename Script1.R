@@ -254,9 +254,9 @@ datos_pca$pos <- cleaned_data$pos
 
 ggplot(datos_pca, aes(x = PC1, y = PC2, color = pos)) +
   geom_point(size = 2, alpha = 0.7) +
-  labs(title = "Jugadores según PC1 y PC2", 
-       x = "PC1 (Ofensivo vs Defensivo)", 
-       y = "PC2 (Creación vs Finalización)") +
+  labs(title = "Players by PC1 and PC2", 
+       x = "PC1 (Offensive vs Defensive)", 
+       y = "PC2 (Creation vs Finishing)") +
   theme_minimal()
 #------explicacion grafo----
 #vemos q is q diferencia claramente los defensas verdes (comportamientos defensivos (abajo derecha)) y los delanteros rojos(medio izquierda)
@@ -267,3 +267,45 @@ ggplot(datos_pca, aes(x = PC1, y = PC2, color = pos)) +
 #While traditional positions give us a good starting point, the heavy overlap between players shows that position labels alone are not enough. 
 #Therefore, the logical next step is to use K-Means clustering to discover the actual playing styles in the data, without telling the algorithm their positions in advance.
 
+
+datos_kmeans <- as.data.frame(pca$x[, 1:9])
+set.seed(123)
+wss <- sapply(1:10, function(k) {
+  kmeans(datos_kmeans, centers = k, nstart = 25)$tot.withinss
+})
+wss
+
+plot(1:10, wss, type = "b", pch = 19, frame = FALSE,
+     xlab = "Number of clusters (k)", 
+     ylab = "WSS (Within Sum of Squares)",
+     main = "Elbow Method to choose K")
+
+k <- 3 #o el 3 o el 4 pondria el 3 porq ya el 4567 no hay cambio casi
+km <- kmeans(datos_kmeans, centers = k, nstart = 25)
+
+cleaned_data$cluster <- as.factor(km$cluster)
+tabla_posiciones <- table(cleaned_data$pos, cleaned_data$cluster)
+print(tabla_posiciones)
+
+#grafico de puntos cluster
+cleaned_data$PC1 <- pca$x[, 1]
+cleaned_data$PC2 <- pca$x[, 2]
+
+ggplot(cleaned_data, aes(x = PC1, y = PC2, color = cluster)) +
+  geom_point(size = 2, alpha = 0.8) +
+  stat_ellipse(level = 0.68, linetype = "dashed") + # Esto dibuja un óvalo alrededor de cada grupo (opcional)
+  scale_color_manual(values = c("1" = "#E41A1C", "2" = "#377EB8", "3" = "#4DAF4A")) + # Colores chulos
+  labs(
+    title = "Perfiles de jugadores identificados por K-Means (k=3)",
+    subtitle = "El algoritmo agrupa a los jugadores por estilo de juego, no por posición",
+    x = "PC1: Eje Defensivo-Ofensivo",
+    y = "PC2: Eje Creación-Finalización"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+
+cleaned_data %>%
+  group_by(cluster) %>%
+  summarise(
+    across(c(gls_p90, ast_p90, xg_p90, interceptions_p90, tackles_won_p90, accuratePassesPercentage), mean)
+  )
