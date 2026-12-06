@@ -1,4 +1,5 @@
 library(tidyverse)
+library(factoextra)
 
 data <- read.csv("data.csv")
 
@@ -309,3 +310,52 @@ cleaned_data %>%
   summarise(
     across(c(gls_p90, ast_p90, xg_p90, interceptions_p90, tackles_won_p90, accuratePassesPercentage), mean)
   )
+
+#Hierarchical clustering
+
+#In order to start doing the hierarchical clustering, what we want to do is to normalize/standarize the data and
+#also to remove all the categorical variables as well as the principal components calculated in the previous steps
+
+#Hau berez asuntua izangouan posiziyo bakoitzeko itia baño añbeste codigo errepikatzeko FWna iteit da esangoiazue
+
+prepared_data <- cleaned_data %>% 
+  filter(pos == "FW") %>% 
+  #filter(str_detect(pos, "FW")) %>%
+  select(where(is.numeric), -born, -age, -PC1, -PC2)
+
+scaled_data <- scale(prepared_data)
+
+#Once the data is normalized, we can start calculating the distance matrix, showing us the distance among every player
+#as we are not dealing with discrete values, with continuous values in this case, we are going to use the euclidean 
+#distance rather than any other
+
+distance_matrix <- dist(scaled_data, method = "euclidean")
+
+distance_matrix
+
+#Now that everything is set, we start applying the hierarchical clustering algorithm
+
+hierarchical_clustering <- hclust(distance_matrix, method = "complete")
+
+hierarchical_clustering
+
+#Once the algorithm finished, we can visualize its results wit a dendrogram
+
+plot(hierarchical_clustering, hang = -1, main = "Dendrograma")
+
+#As we can see in the plot, at the point where the distance to the next cluster is higher is clearly when there are
+#3 clusters, beetwen heights 10 and 15, so now we are going to cut the tree in that point, visualize it assign the clusters
+#to the observations and also visualize these in another plot to see how had the groups formed
+
+fviz_dend(hierarchical_clustering, k = 3, show_labels = FALSE)
+
+#As we can clearly see, the mayority of the FW players, have a pretty standard playing profile, however, there are some others
+#That play differently and these are grouped in different clusters
+
+clusters <- cutree(hierarchical_clustering, k = 3)
+
+clustered_data <- cbind(prepared_data, cluster = clusters)
+
+fviz_cluster(list(data = clustered_data, cluster = clusters), ellipse.type = "convex", repel = TRUE, show.clust.cent = TRUE)
+
+#Oañdik bukau gabe hau baño gutxi faltadek, jugadorian izenak azaltzia nahidit batematek itekko goua bazekak ni baño lenuo
