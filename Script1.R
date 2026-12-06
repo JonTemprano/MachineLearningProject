@@ -344,12 +344,12 @@ hierarchical_clustering
 plot(hierarchical_clustering, hang = -1, main = "Dendrograma")
 
 #As we can see in the plot, at the point where the distance to the next cluster is higher is clearly when there are
-#3 clusters, beetwen heights 10 and 15, so now we are going to cut the tree in that point, visualize it assign the clusters
+#3 clusters, between heights 10 and 15, so now we are going to cut the tree in that point, visualize it assign the clusters
 #to the observations and also visualize these in another plot to see how had the groups formed
 
 fviz_dend(hierarchical_clustering, k = 3, show_labels = FALSE)
 
-#As we can clearly see, the mayority of the FW players, have a pretty standard playing profile, however, there are some others
+#As we can clearly see, the majority of the FW players, have a pretty standard playing profile, however, there are some others
 #That play differently and these are grouped in different clusters
 
 clusters <- cutree(hierarchical_clustering, k = 3)
@@ -357,5 +357,8 @@ clusters <- cutree(hierarchical_clustering, k = 3)
 clustered_data <- cbind(prepared_data, cluster = clusters)
 
 fviz_cluster(list(data = clustered_data, cluster = clusters), ellipse.type = "convex", repel = TRUE, show.clust.cent = TRUE)
+
+#In this plot, visualized in the 2 principal components, explaining nearly 40% of the variance, we can see that as said before, there
+#is one big group, defining the "typical FW" while there are another 2 smaller groups showcasing these different player stereotypes.
 
 #Oañdik bukau gabe hau baño gutxi faltadek, jugadorian izenak azaltzia nahidit batematek itekko goua bazekak ni baño lenuo
