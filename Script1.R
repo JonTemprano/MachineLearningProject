@@ -265,7 +265,6 @@ redundant_vars <- c("shots_p90", "gls_p90", "bigChancesMissed_p90",
                     "accurateOppositionHalfPasses_p90", "totalDuelsWonPercentage")
 
 remaining_vars <- setdiff(performance_vars, redundant_vars)
-cor_remaining <- cor(cleaned_data[remaining_vars])
 
 # We also want to take out variables that are not related to any other one.
 # For each variable we take its highest correlation with the rest. If it is low,
@@ -282,6 +281,13 @@ isolated_vars
 pca_vars <- setdiff(remaining_vars, isolated_vars)
 length(pca_vars)
 
+scaled_data <- scale(cleaned_data[pca_vars])
+sum(is.na(scaled_data)) 
+
+pca <- prcomp(scaled_data, center = FALSE, scale. = FALSE)
+summary(pca)
+
+var_explained <- pca$sdev^2 / sum(pca$sdev^2)
 
 #grafico del pca para ver si un defensa juega estadísticamente como un defensa y un delantero como un delantero, o si cada uno hace hace datos distintos
 datos_pca <- as.data.frame(pca$x[, 1:2])
@@ -290,8 +296,8 @@ datos_pca$pos <- cleaned_data$pos
 ggplot(datos_pca, aes(x = PC1, y = PC2, color = pos)) +
   geom_point(size = 2, alpha = 0.7) +
   labs(title = "Players by PC1 and PC2", 
-       x = "PC1 (Offensive vs Defensive)", 
-       y = "PC2 (Creation vs Finishing)") +
+       x = paste0("PC1 (", round(var_explained[1] * 100, 1), "% of variance)"),
+       y = paste0("PC2 (", round(var_explained[2] * 100, 1), "% of variance)")) +
   theme_minimal()
 #------explicacion grafo----
 #vemos q is q diferencia claramente los defensas verdes (comportamientos defensivos (abajo derecha)) y los delanteros rojos(medio izquierda)
@@ -303,7 +309,8 @@ ggplot(datos_pca, aes(x = PC1, y = PC2, color = pos)) +
 #Therefore, the logical next step is to use K-Means clustering to discover the actual playing styles in the data, without telling the algorithm their positions in advance.
 
 
-datos_kmeans <- as.data.frame(pca$x[, 1:9])
+#### K-MEANS
+datos_kmeans <- as.data.frame(pca$x[, 1:8]) #hasta la variable en la q sobrepasa el 80%
 wss <- sapply(1:10, function(k) {
   kmeans(datos_kmeans, centers = k, nstart = 25)$tot.withinss
 })
@@ -330,37 +337,176 @@ ggplot(cleaned_data, aes(x = PC1, y = PC2, color = cluster)) +
   stat_ellipse(level = 0.68, linetype = "dashed") + # Esto dibuja un óvalo alrededor de cada grupo (opcional)
   scale_color_manual(values = c("1" = "#E41A1C", "2" = "#377EB8", "3" = "#4DAF4A")) + # Colores chulos
   labs(
-    title = "Perfiles de jugadores identificados por K-Means (k=3)",
-    subtitle = "El algoritmo agrupa a los jugadores por estilo de juego, no por posición",
-    x = "PC1: Eje Defensivo-Ofensivo",
-    y = "PC2: Eje Creación-Finalización"
+    title = "Player profiles identified by K-Means (k = 3)",
+    subtitle = "The algorithm groups players by playing style, not by position",
+    x = paste0("PC1 (", round(var_explained[1] * 100, 1), "% of variance)"),
+    y = paste0("PC2 (", round(var_explained[2] * 100, 1), "% of variance)")
   ) +
   theme_minimal() +
   theme(legend.position = "bottom")
 
+# Average of the variables used in the PCA for each cluster. It shows what defines each profile.
 cleaned_data %>%
   group_by(cluster) %>%
-  summarise(
-    across(c(gls_p90, ast_p90, np_xg_p90, interceptions_p90, tackles_won_p90, accuratePassesPercentage), mean)
-  )
+  summarise(across(all_of(pca_vars), mean)) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  print(width = Inf)
 
 #Hierarchical clustering
 
 #In order to start doing the hierarchical clustering, what we want to do is to normalize/standarize the data and
 #also to remove all the categorical variables as well as the principal components calculated in the previous steps
 
-#Hau berez asuntua izangouan posiziyo bakoitzeko itia baño añbeste codigo errepikatzeko FWna iteit da esangoiazue
-
-prepared_data <- cleaned_data %>% 
-  #filter(pos %in% c("FW", "FW,MF") %>% 
+prepared_data_fw <- cleaned_data %>% 
   filter(str_detect(pos, "^FW")) %>%
-  select(all_of(performance_vars))
+  select(all_of(pca_vars)) %>%
+  as.data.frame()
 
-scaled_data <- scale(prepared_data)
+
+player_names_fw <- cleaned_data %>%
+  filter(str_detect(pos, "^FW")) %>%
+  pull(player)
+
+rownames(prepared_data_fw) = make.unique(player_names_fw)
+#so that names appear next to every point instead of row IDs.
+
+scaled_data_fw <- scale(prepared_data_fw)
+
+wss <- sapply(1:10, function(k) {
+  kmeans(datos_kmeans, centers = k, nstart = 25)$tot.withinss
+})
+wss
+
+plot(1:10, wss, type = "b", pch = 19, frame = FALSE,
+     xlab = "Number of clusters (k)", 
+     ylab = "WSS (Within Sum of Squares)",
+     main = "Elbow Method to choose K")
+
+#Choose k looking at the elbow plot
+k_fw <- 3
+set.seed(123)
+km_fw <- kmeans(scaled_data_fw, centers = k_fw, nstart = 25)
+table(km_fw$cluster)
+
+
+
+fviz_cluster(
+  km_fw,
+  data = scaled_data_fw,
+  geom = c("point", "text"),
+  repel = TRUE,
+  show.clust.cent = TRUE,
+  labelsize = 8.5
+)
+prepared_data_fw %>%
+  mutate(cluster = km_fw$cluster) %>%
+  group_by(cluster) %>%
+  summarise(across(everything(), mean)) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  print(width = Inf) #AVG. of each variable for each cluster, to see what defines each profile. 
+
+#####midfielders
+prepared_data_mf <- cleaned_data %>% 
+  filter(str_detect(pos, "^MF")) %>%
+  select(all_of(pca_vars)) %>%
+  as.data.frame()
+
+
+player_names_mf <- cleaned_data %>%
+  filter(str_detect(pos, "^MF")) %>%
+  pull(player)
+
+rownames(prepared_data_mf) = make.unique(player_names_mf)
+#so that names appear next to every point instead of row IDs.
+
+scaled_data_mf <- scale(prepared_data_mf)
+
+wss <- sapply(1:10, function(k) {
+  kmeans(datos_kmeans, centers = k, nstart = 25)$tot.withinss
+})
+wss
+
+plot(1:10, wss, type = "b", pch = 19, frame = FALSE,
+     xlab = "Number of clusters (k)", 
+     ylab = "WSS (Within Sum of Squares)",
+     main = "Elbow Method to choose K")
+
+#Choose k looking at the elbow plot
+k_mf <- 3
+set.seed(123)
+km_mf <- kmeans(scaled_data_mf, centers = k_mf, nstart = 25)
+table(km_mf$cluster)
+
+
+
+fviz_cluster(
+  km_mf, data = scaled_data_mf,
+  geom = c("point", "text"),
+  repel = TRUE,
+  show.clust.cent = TRUE,
+  labelsize = 8.5
+)
+prepared_data_mf %>%
+  mutate(cluster = km_mf$cluster) %>%
+  group_by(cluster) %>%
+  summarise(across(everything(), mean)) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  print(width = Inf) #AVG. of each variable for each cluster, to see what defines each profile. 
+
+####defenders
+prepared_data_df <- cleaned_data %>% 
+  filter(str_detect(pos, "^DF")) %>%
+  select(all_of(pca_vars)) %>%
+  as.data.frame()
+
+
+player_names_df <- cleaned_data %>%
+  filter(str_detect(pos, "^DF")) %>%
+  pull(player)
+
+rownames(prepared_data_df) = make.unique(player_names_df)
+#so that names appear next to every point instead of row IDs.
+
+scaled_data_df <- scale(prepared_data_df)
+
+wss <- sapply(1:10, function(k) {
+  kmeans(datos_kmeans, centers = k, nstart = 25)$tot.withinss
+})
+wss
+
+plot(1:10, wss, type = "b", pch = 19, frame = FALSE,
+     xlab = "Number of clusters (k)", 
+     ylab = "WSS (Within Sum of Squares)",
+     main = "Elbow Method to choose K")
+
+#Choose k looking at the elbow plot
+k_df <- 3
+set.seed(123)
+km_df <- kmeans(scaled_data_df, centers = k_df, nstart = 25)
+table(km_df$cluster)
+
+
+
+fviz_cluster(
+  km_df,
+  data = scaled_data_df, 
+  geom = c("point", "text"),
+  repel = TRUE,
+  show.clust.cent = TRUE,
+  labelsize = 8.5
+)
+prepared_data_df %>%
+  mutate(cluster = km_df$cluster) %>%
+  group_by(cluster) %>%
+  summarise(across(everything(), mean)) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  print(width = Inf) #AVG. of each variable for each cluster, to see what defines each profile. 
 
 #Once the data is normalized, we can start calculating the distance matrix, showing us the distance among every player
 #as we are not dealing with discrete values, with continuous values in this case, we are going to use the euclidean 
 #distance rather than any other
+
+
 
 distance_matrix <- dist(scaled_data, method = "euclidean")
 
@@ -389,25 +535,11 @@ clusters <- cutree(hierarchical_clustering, k = 3)
 
 clustered_data <- cbind(prepared_data, cluster = clusters)
 
-player_names <- cleaned_data %>%
-  filter(str_detect(pos, "^FW")) %>%
-  pull(player)
-
-rownames(clustered_data) = make.unique(player_names)
-#so that names appear next to every point instead of row IDs.
-
-fviz_cluster(
-  list(data = clustered_data, cluster = clusters),
-  geom = c("point", "text"),
-  repel = TRUE,
-  show.clust.cent = TRUE,
-  labelsize = 8.5
-)
 
 
 
 
-#In this plot, visualized in the 2 principal components, explaining nearly 40% of the variance, we can see that as said before, there
+#In this plot, visualized in the 2 principal components, explaining nearly 50% of the variance, we can see that as said before, there
 #is one big group, defining the "typical FW" while there are another 2 smaller groups showcasing these different player stereotypes.
 
 #Oañdik bukau gabe hau baño gutxi faltadek, jugadorian izenak azaltzia nahidit batematek itekko goua bazekak ni baño lenuo
