@@ -21,8 +21,9 @@
 
 library(tidyverse)
 library(factoextra)
-library(ggplot2)
-library(rpart)    # classification tree
+library(rpart)
+library(cluster)
+library(mclust)
 
 set.seed(123)
 
@@ -53,7 +54,7 @@ filtered_data = data %>%
   filter(pos != "GK")
 
 nrow(filtered_data)
-
+funnel <- c(initial_rows = nrow(filtered_data))   # players kept after each cleaning step (for the report)
 #Filter just 3 out of top 5 leagues, so that we can reduce amount of instances.
 #these give us enough variation in players and styles, and we have a dataset with a manageable size.
 #We select the variables related to the actual identification and performance in real life, and 
@@ -153,7 +154,7 @@ cleaned_data <- cleaned_data %>%
   summarise(
     team = paste(unique(team), collapse = ", "),
     league = paste(unique(league), collapse = ", "),
-    pos = last(pos),
+    pos = pos[which.max(original_min)],   # position at the club where he played the most minutes
     age = first(age),
     ss_ratio = mean(minutesPlayed, na.rm = TRUE) / sum(original_min),
     playing_time_min = sum(original_min),
@@ -166,7 +167,7 @@ cleaned_data <- cleaned_data %>%
   ) 
 
 nrow(cleaned_data)
-
+funnel["after_merging_clubs"] <- nrow(cleaned_data)
 #Make players have just one position. We keep their main one. 
 #They are used for imputation and plots, so we want rare labels ("DF,MF", f.ex.),
 #not to form separate groups.
@@ -181,7 +182,7 @@ cleaned_data <- cleaned_data %>%
 # merging clubs so that, e.g., 500 + 500 minutes in two clubs is not lost.
 cleaned_data = cleaned_data %>% filter(playing_time_min>=900)
 nrow(cleaned_data)
-
+funnel["min_900_minutes"] <- nrow(cleaned_data)
 # SofaScore minutes should be (almost) the same as FBref minutes. If they differ
 # a lot, the SofaScore stats belong to a different sample and are not reliable
 # (f.ex. Endrick: 1215 FBref minutes but only 11 SofaScore minutes -> 0% pass accuracy).
@@ -192,7 +193,7 @@ cleaned_data %>%
 
 cleaned_data <- cleaned_data %>% filter(ss_ratio > 0.8, ss_ratio < 1.2)
 nrow(cleaned_data)
-
+funnel["sofascore_minutes_ok"] <- nrow(cleaned_data)
 # Some statistics are matched by player name, so two different players with the
 # same name share the same values (f.ex., two Nicolás González have identical
 # xG/xA/shots). If two players with the same name have identical np_xg_p90 we
@@ -209,6 +210,7 @@ cleaned_data <- cleaned_data %>%
   ungroup()
 
 nrow(cleaned_data)
+funnel["no_duplicated_names"] <- nrow(cleaned_data)
 
 
 
@@ -225,6 +227,12 @@ cleaned_data <- cleaned_data %>%
   filter(rowSums(is.na(across(all_of(performance_vars)))) < 21)
 
 nrow(cleaned_data)
+funnel["less_than_21_NA"] <- nrow(cleaned_data)
+funnel
+# table for the report: how many players are lost in each step
+# 1560 player-club rows -> 1509 players after merging clubs -> 905 with >= 900 min
+# -> 861 with consistent SofaScore minutes -> 859 after removing duplicated names.
+# The NA filter removes nobody: no player had 21 or more missing variables.
 
 # Players with a lot of NAs (at least 21 of the 35 variables) have almost no
 # information, and imputing most of their profile would be inventing it, so we
@@ -233,6 +241,11 @@ nrow(cleaned_data)
 
 colSums(is.na(cleaned_data[performance_vars])) %>% .[.>0]
 #With this command, we see which are the variables with NA's. 
+# We keep a copy WITH the NAs for the classification part. The imputation below uses the
+# position, and position is what the classifier predicts, so using the imputed data there
+# would leak the answer into the predictors (data leakage).
+data_with_na <- cleaned_data
+
 
 cleaned_data <- cleaned_data %>%
   group_by(pos) %>%
@@ -359,11 +372,17 @@ ggplot(datos_pca, aes(x = PC1, y = PC2, color = pos)) +
 
 #### K-MEANS (all players)
 
-datos_kmeans <- as.data.frame(pca$x[, 1:8]) #we keep the first 8 PC's, they explain more than 80% of the variance
+n_pcs <- which(cumsum(var_explained) >= 0.80)[1]   # first number of PCs reaching 80% of the variance
+n_pcs
+datos_kmeans <- as.data.frame(pca$x[, 1:n_pcs])
 
 set.seed(123)
-fviz_nbclust(datos_kmeans, kmeans, method = "wss", nstart = 25, k.max = 10)   # elbow
-# From k = 3 onwards the WSS decreases much more slowly (elbow), and 3 clusters give interpretable profiles.
+fviz_nbclust(datos_kmeans, kmeans, method = "wss", nstart = 25, k.max = 10)          # elbow
+set.seed(123)
+fviz_nbclust(datos_kmeans, kmeans, method = "silhouette", nstart = 25, k.max = 10)   # silhouette
+# The elbow is not sharp: the largest drop is from k = 1 to k = 2 and then the WSS decreases slowly.
+# (Complete with the silhouette result. If it says k = 2: we keep k = 3 because 2 groups only
+# separate defensive vs attacking players, while 3 gives interpretable profiles.)
 
 k <- 3
 set.seed(123)   # seed right before kmeans, so the result is reproducible
@@ -374,7 +393,7 @@ tabla_posiciones <- table(cleaned_data$pos, cleaned_data$cluster)
 print(tabla_posiciones)
 
 # We can say that, cluster 1 = finishers (111 FW + 70 MF, highest npxG), cluster 2 = creators (204 MF, highest xA
-# and final-third passes), cluster 3 = defensive players (298 DF + 136 MF, most clearances and aerial duels).
+# and final-third passes), cluster 3 = defensive players (297 DF + 137) MF, most clearances and aerial duels).
 # DF and FW match their position almost perfectly; MF are split across the three profiles.
 
 #cluster scatter plot
@@ -425,14 +444,22 @@ table(cutree(hclust(distance_matrix, method = "average"), k = 3))   # 844 - 13 -
 #    reassignment), which makes the comparison fair.
 #  - It gives groups of similar size (535 - 226 - 98), comparable to the k-means clusters.
 
+set.seed(123)
 hc_ward <- hclust(distance_matrix, method = "ward.D2")
-fviz_dend(hc_ward, k = 3, show_labels = FALSE, main = "Dendrogram - all players" + theme(legend.position = "none"))
+fviz_dend(hc_ward, k = 3, show_labels = FALSE, main = "Dendrogram - all players") +
+  theme(legend.position = "none")
 hc_clusters <- cutree(hc_ward, k = 3)
 table(hc_clusters)
 
 # Comparison: the cluster numbers are arbitrary (cluster 1 of k-means can be cluster 2 of hclust),
 # so in the table we look for one big cell in each row.
 table(kmeans = km$cluster, hclust = hc_clusters)
+mean(silhouette(km$cluster, distance_matrix)[, 3])
+mean(silhouette(hc_clusters, distance_matrix)[, 3])
+adjustedRandIndex(km$cluster, hc_clusters)          # k-means vs hclust
+adjustedRandIndex(km$cluster, cleaned_data$pos)     # k-means clusters vs positions
+adjustedRandIndex(hc_clusters, cleaned_data$pos)    # hclust clusters vs positions
+
 # Result: both methods agree on the finishers (165/182) and the defensive players (434/435),
 # but hclust splits the "creators" cluster (91/91/60): it is the least defined profile.
 table(cleaned_data$pos, hc_clusters)  # hclust clusters vs positions
@@ -460,7 +487,7 @@ rownames(prepared_data_fw) = make.unique(player_names_fw)
 scaled_data_fw <- scale(prepared_data_fw)
 
 set.seed(123)
-fviz_nbclust(scaled_data_fw, kmeans, method = "wss", nstart = 25, k.max = 8)        # elbow
+fviz_nbclust(scaled_data_fw, kmeans, method = "silhouette", nstart = 25, k.max = 8)
 
 #Choose k looking at the elbow plot
 k_fw <- 3
@@ -492,9 +519,12 @@ data.frame(player = player_names_fw, cluster = km_fw$cluster) %>%
 # hierarchical clustering with the same data and comparison with k-means
 dist_fw <- dist(scaled_data_fw, method = "euclidean")
 hc_fw <- hclust(dist_fw, method = "ward.D2")
-fviz_dend(hc_fw, k = 3, show_labels = FALSE, main = "Dendrogram - forwards"+ theme(legend.position = "none"))
+fviz_dend(hc_fw, k = 3, show_labels = FALSE, main = "Dendrogram - forwards") + theme(legend.position = "none")
 hc_clusters_fw <- cutree(hc_fw, k = 3)
 table(kmeans = km_fw$cluster, hclust = hc_clusters_fw)
+mean(silhouette(km_fw$cluster, dist_fw)[, 3])
+mean(silhouette(hc_clusters_fw, dist_fw)[, 3])
+adjustedRandIndex(km_fw$cluster, hc_clusters_fw)
 
 # We can see that, k-means 1 = creative/wide forwards (Saka, Griezmann), 2 = box strikers (high xG, aerial duels),
 # 3 = hybrid forwards. Both methods agree on the box strikers (58/62); the hybrid group is not stable.
@@ -547,12 +577,18 @@ data.frame(player = player_names_mf, cluster = km_mf$cluster) %>%
 # hierarchical clustering and comparison
 dist_mf <- dist(scaled_data_mf, method = "euclidean")
 hc_mf <- hclust(dist_mf, method = "ward.D2")
-fviz_dend(hc_mf, k = 3, show_labels = FALSE, main = "Dendrogram - midfielders"+ theme(legend.position = "none"))
+fviz_dend(hc_mf, k = 3, show_labels = FALSE, main = "Dendrogram - midfielders") + theme(legend.position = "none")
 hc_clusters_mf <- cutree(hc_mf, k = 3)
 table(kmeans = km_mf$cluster, hclust = hc_clusters_mf)
+mean(silhouette(km_mf$cluster, dist_mf)[, 3])
+mean(silhouette(hc_clusters_mf, dist_mf)[, 3])
+adjustedRandIndex(km_mf$cluster, hc_clusters_mf)
 
-# the result says that, 1 = ball-dominant playmakers (most touches and final-third passes), 2 = advanced midfielders,
-# 3 = defensive midfielders (most tackles and interceptions). Agreement in 2 (140/162) and 3 (154/174).
+# 1 = attacking / wide midfielders (169: Abde, Moleiro, Iwobi; dribbles 1.18, npxG 0.19, fewer touches),
+# 2 = ball-dominant playmakers (68: most touches 75.9, final-third passes 17.6, xGBuildup 0.47),
+# 3 = defensive midfielders (174: most tackles 1.25, interceptions 1.07, clearances 1.95).
+# Both methods agree on the attacking (147/169) and defensive midfielders (150/174); hclust
+# splits the playmakers (41/27), the smallest and least defined group.
 
 ##### defenders
 prepared_data_df <- cleaned_data %>% 
@@ -569,6 +605,7 @@ rownames(prepared_data_df) = make.unique(player_names_df)
 #so that names appear next to every point instead of row IDs.
 
 scaled_data_df <- scale(prepared_data_df)
+fviz_nbclust(scaled_data_df, kmeans, method = "silhouette", nstart = 25, k.max = 8)
 
 set.seed(123)
 fviz_nbclust(scaled_data_df, kmeans, method = "wss", nstart = 25, k.max = 8)
@@ -603,12 +640,20 @@ data.frame(player = player_names_df, cluster = km_df$cluster) %>%
 # hierarchical clustering and comparison
 dist_df <- dist(scaled_data_df, method = "euclidean")
 hc_df <- hclust(dist_df, method = "ward.D2")
-fviz_dend(hc_df, k = 3, show_labels = FALSE, main = "Dendrogram - defenders"+ theme(legend.position = "none"))
+fviz_dend(hc_df, k = 3, show_labels = FALSE, main = "Dendrogram - defenders") +
+  theme(legend.position = "none")
 hc_clusters_df <- cutree(hc_df, k = 3)
 table(kmeans = km_df$cluster, hclust = hc_clusters_df)
+mean(silhouette(km_df$cluster, dist_df)[, 3])
+mean(silhouette(hc_clusters_df, dist_df)[, 3])
+adjustedRandIndex(km_df$cluster, hc_clusters_df)
 
-# here we see that, 1 = classic centre-backs (clearances, aerial duels), 2 = ball-playing defenders (touches, 89% passing),
-# 3 = full-backs (dribbles, tackles). Agreement in 1 (146/164) and 3 (95/103).
+# 1 = ball-playing defenders (58: 89% passing, 82.8 touches, xGBuildup 0.49; Upamecano, Balde, Robertson),
+# 2 = full-backs (102: most tackles 1.32, dribbles 0.66, dribbled past 0.84; Wan-Bissaka),
+# 3 = classic centre-backs (164: most clearances 5.68, aerial duels 58.7%).
+# Both methods agree on the centre-backs (150/164) and the full-backs (85/102); hclust splits the
+# ball-playing defenders (28/25): they share traits with both other groups.
+
 
 #### SENSITIVITY ANALYSIS, ARE THE PROFILES THE SAME WITHOUT THE BUNDESLIGA?
 # We repeat k-means for each position only with Premier League and LaLiga players
@@ -622,7 +667,6 @@ km_fw_2l <- kmeans(scale(prepared_data_fw[no_bundes_fw, ]), centers = 3, nstart 
 table(three_leagues = km_fw$cluster[no_bundes_fw], two_leagues = km_fw_2l$cluster)
 
 no_bundes_mf <- !str_detect(cleaned_data$league[cleaned_data$pos == "MF"], "Bundesliga")
-set.seed(123)
 km_mf_2l <- kmeans(scale(prepared_data_mf[no_bundes_mf, ]), centers = 3, nstart = 25)
 table(three_leagues = km_mf$cluster[no_bundes_mf], two_leagues = km_mf_2l$cluster)
 
@@ -631,26 +675,99 @@ set.seed(123)
 km_df_2l <- kmeans(scale(prepared_data_df[no_bundes_df, ]), centers = 3, nstart = 25)
 table(three_leagues = km_df$cluster[no_bundes_df], two_leagues = km_df_2l$cluster)
 
-# most players keep their group without the Bundesliga (FW 86/88, MF 254/282, DF 209/236),
+# Same check as one number per position (ARI close to 1 = profiles do not change)
+adjustedRandIndex(km_fw$cluster[no_bundes_fw], km_fw_2l$cluster)
+adjustedRandIndex(km_mf$cluster[no_bundes_mf], km_mf_2l$cluster)
+adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster)
+
+# most players keep their group without the Bundesliga (FW 86/88, MF 254/282, DF 209/236).
 # so the profiles do not depend on the leagues included.
+
+
 
 #### CLASSIFICATION, CAN WE PREDICT THE POSITION FROM THE STATS?
 # Supervised counterpart of the clustering question. We train a classification tree (CART)
 # with 70% of the players and evaluate it with the other 30% (train/test split).
 
-datos_clas <- data.frame(pos = factor(cleaned_data$pos), cleaned_data[pca_vars])
+# We start from the data BEFORE the position-based imputation (data_with_na), so the
+# position is not used to build the predictors. Same rows and order as cleaned_data.
+datos_clas <- data.frame(pos = factor(data_with_na$pos), data_with_na[pca_vars])
 
+# Stratified split: 70% of each position goes to train, so train and test keep
+# the same proportion of DF / MF / FW.
 set.seed(123)
-train <- sample(nrow(datos_clas), 0.7 * nrow(datos_clas))   # rows used for training
+train <- unlist(lapply(split(seq_len(nrow(datos_clas)), datos_clas$pos),
+                       function(rows) sample(rows, round(0.7 * length(rows)))))
+prop.table(table(datos_clas$pos[train]))
+prop.table(table(datos_clas$pos[-train]))
 
-arbol <- rpart(pos ~ ., data = datos_clas[train, ], method = "class")
-plot(arbol, uniform = TRUE, margin = 0.1); text(arbol, cex = 0.8)  # the tree
+# Imputation with the median of the TRAIN set only (no position, no test information)
+train_medians <- sapply(datos_clas[train, pca_vars], median, na.rm = TRUE)
+for (v in pca_vars) {
+  datos_clas[[v]][is.na(datos_clas[[v]])] <- train_medians[v]
+}
+sum(is.na(datos_clas))
 
-pred <- predict(arbol, datos_clas[-train, ], type = "class")   # predictions on the test set
-table(real = datos_clas$pos[-train], predicted = pred)         # confusion matrix
-mean(pred == datos_clas$pos[-train])                           # accuracy on the test set
-round(arbol$variable.importance, 1)                            # most important variables
+# Baseline: always predicting the most frequent position. The tree must clearly beat it.
+baseline <- max(prop.table(table(datos_clas$pos[-train])))
+baseline
+
+# 1) Full tree: we grow it with cp = 0 and let rpart's 10-fold cross-validation estimate the error
+set.seed(123)
+arbol_full <- rpart(pos ~ ., data = datos_clas[train, ], method = "class",
+                    control = rpart.control(cp = 0, xval = 10))
+
+# 2) Hyperparameter tuning: complexity parameter (cp). We keep the cp with the lowest
+# cross-validation error (xerror) and prune the tree with it.
+printcp(arbol_full)
+plotcp(arbol_full)
+cp_opt <- arbol_full$cptable[which.min(arbol_full$cptable[, "xerror"]), "CP"]
+cp_opt
+arbol <- prune(arbol_full, cp = cp_opt)
+
+plot(arbol, uniform = TRUE, margin = 0.1); text(arbol, cex = 0.8)  # the pruned tree
+# If you installed rpart.plot, use this instead for a prettier tree:
+# rpart.plot(arbol)
+
+# Metrics: accuracy, and precision / recall / F1 for each position.
+# Accuracy alone hides errors in the smaller class (FW), so we also give per-class metrics
+# and balanced accuracy (mean recall of the 3 classes).
+evaluate <- function(real, pred) {
+  cm <- table(real = real, predicted = pred)
+  precision <- diag(cm) / colSums(cm)
+  recall    <- diag(cm) / rowSums(cm)
+  f1        <- 2 * precision * recall / (precision + recall)
+  print(cm)
+  print(round(data.frame(precision, recall, f1), 2))
+  c(accuracy = mean(real == pred), balanced_accuracy = mean(recall))
+}
+
+test_real <- datos_clas$pos[-train]
+pred_full <- predict(arbol_full, datos_clas[-train, ], type = "class")
+pred      <- predict(arbol,      datos_clas[-train, ], type = "class")
+
+res_full   <- evaluate(test_real, pred_full)   # full tree (overfitted?)
+res_pruned <- evaluate(test_real, pred)        # pruned tree
+
+# Comparison table for the report
+round(rbind(baseline = c(accuracy = baseline, balanced_accuracy = 1/3),
+            full_tree = res_full,
+            pruned_tree = res_pruned), 3)
+
+round(arbol$variable.importance, 1)            # most important variables
 
 
-# 86% accuracy on the test set. Most errors are DF or FW predicted as MF, which agrees with
-# the clustering: midfielders are the "intermediate" profile.
+
+# Results (test set, 257 players):
+#  - Baseline (always MF): 47.9% accuracy. Pruned tree: 84.8% accuracy, 0.84 balanced accuracy,
+#    so the stats clearly identify the position.
+#  - Full tree (11 splits) 85.2% vs pruned tree (7 splits, cp = 0.0064) 84.8%: pruning gives a
+#    simpler tree with practically the same performance, so the full tree was slightly overfitted.
+#  - F1 is similar for the three positions (DF 0.86, FW 0.83, MF 0.85), so the class imbalance
+#    does not hide a bad performance on forwards.
+#  - DF and FW are never confused with each other: all errors involve MF (16 DF and 7 FW predicted
+#    as MF, 11 MF predicted as DF). This agrees with the clustering: midfielders are the
+#    "intermediate" profile.
+#  - Most important variables: clearances, possession won in the attacking third and ball
+#    recoveries, i.e. defensive work and how high up the pitch a player recovers the ball.
+# Note: the previous version gave 86%, but it imputed NAs with the position mean (data leakage).
