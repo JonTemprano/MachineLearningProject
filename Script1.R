@@ -381,9 +381,9 @@ fviz_nbclust(datos_kmeans, kmeans, method = "wss", nstart = 25, k.max = 10)     
 set.seed(123)
 fviz_nbclust(datos_kmeans, kmeans, method = "silhouette", nstart = 25, k.max = 10)   # silhouette
 # The elbow is not sharp: the largest drop is from k = 1 to k = 2 and then the WSS decreases slowly.
-# (Complete with the silhouette result. If it says k = 2: we keep k = 3 because 2 groups only
-# separate defensive vs attacking players, while 3 gives interpretable profiles.)
-
+# The silhouette is highest for k = 2 (0.27) and k = 3 is second (0.25). We keep k = 3 because
+# 2 groups only separate defensive vs attacking players, while 3 gives interpretable profiles.
+# All silhouette values are low (< 0.3): the groups overlap, playing styles are closer to a continuum.
 k <- 3
 set.seed(123)   # seed right before kmeans, so the result is reproducible
 km <- kmeans(datos_kmeans, centers = k, nstart = 25)
@@ -393,7 +393,7 @@ tabla_posiciones <- table(cleaned_data$pos, cleaned_data$cluster)
 print(tabla_posiciones)
 
 # We can say that, cluster 1 = finishers (111 FW + 70 MF, highest npxG), cluster 2 = creators (204 MF, highest xA
-# and final-third passes), cluster 3 = defensive players (297 DF + 137) MF, most clearances and aerial duels).
+# and final-third passes), cluster 3 = defensive players (297 DF + 137 MF, most clearances and aerial duels).
 # DF and FW match their position almost perfectly; MF are split across the three profiles.
 
 #cluster scatter plot
@@ -444,7 +444,6 @@ table(cutree(hclust(distance_matrix, method = "average"), k = 3))   # 844 - 13 -
 #    reassignment), which makes the comparison fair.
 #  - It gives groups of similar size (535 - 226 - 98), comparable to the k-means clusters.
 
-set.seed(123)
 hc_ward <- hclust(distance_matrix, method = "ward.D2")
 fviz_dend(hc_ward, k = 3, show_labels = FALSE, main = "Dendrogram - all players") +
   theme(legend.position = "none")
@@ -487,9 +486,14 @@ rownames(prepared_data_fw) = make.unique(player_names_fw)
 scaled_data_fw <- scale(prepared_data_fw)
 
 set.seed(123)
-fviz_nbclust(scaled_data_fw, kmeans, method = "silhouette", nstart = 25, k.max = 8)
+fviz_nbclust(scaled_data_fw, kmeans, method = "wss", nstart = 25, k.max = 8)         # elbow
+set.seed(123)
+fviz_nbclust(scaled_data_fw, kmeans, method = "silhouette", nstart = 25, k.max = 8)  # silhouette
 
-#Choose k looking at the elbow plot
+#Choose k looking at the elbow and silhouette plots. As with all players, the silhouette is highest
+#for k = 2 (0.22) and k = 3 comes second (0.12); the elbow is not sharp. We keep k = 3 so that each
+#position has three interpretable profiles. The low values mean the profiles overlap.
+
 k_fw <- 3
 set.seed(123)
 km_fw <- kmeans(scaled_data_fw, centers = k_fw, nstart = 25)
@@ -545,11 +549,15 @@ rownames(prepared_data_mf) = make.unique(player_names_mf)
 
 scaled_data_mf <- scale(prepared_data_mf)
 
-# elbow plot with midfielder's data
 set.seed(123)
-fviz_nbclust(scaled_data_mf, kmeans, method = "wss", nstart = 25, k.max = 8)
+fviz_nbclust(scaled_data_mf, kmeans, method = "wss", nstart = 25, k.max = 8)         # elbow
+set.seed(123)
+fviz_nbclust(scaled_data_mf, kmeans, method = "silhouette", nstart = 25, iter.max = 50, k.max = 8)  # silhouette
 
-#Choose k looking at the elbow plot
+#Choose k looking at the elbow and silhouette plots. As with all players, the silhouette is highest
+#for k = 2 (0.16) and k = 3 comes second (0.14); the elbow is not sharp. We keep k = 3 so that each
+#position has three interpretable profiles. The low values mean the profiles overlap.
+
 k_mf <- 3
 set.seed(123)
 km_mf <- kmeans(scaled_data_mf, centers = k_mf, nstart = 25)
@@ -605,12 +613,15 @@ rownames(prepared_data_df) = make.unique(player_names_df)
 #so that names appear next to every point instead of row IDs.
 
 scaled_data_df <- scale(prepared_data_df)
-fviz_nbclust(scaled_data_df, kmeans, method = "silhouette", nstart = 25, k.max = 8)
-
 set.seed(123)
-fviz_nbclust(scaled_data_df, kmeans, method = "wss", nstart = 25, k.max = 8)
+fviz_nbclust(scaled_data_df, kmeans, method = "wss", nstart = 25, k.max = 8)         # elbow
+set.seed(123)
+fviz_nbclust(scaled_data_df, kmeans, method = "silhouette", nstart = 25, k.max = 8)  # silhouette
 
-#Choose k looking at the elbow plot 
+#Choose k looking at the elbow and silhouette plots. As with all players, the silhouette is highest
+#for k = 2 (0.19) and k = 3 comes second (0.17); the elbow is not sharp. We keep k = 3 so that each
+#position has three interpretable profiles. The low values mean the profiles overlap.
+
 k_df <- 3
 set.seed(123)
 km_df <- kmeans(scaled_data_df, centers = k_df, nstart = 25)
@@ -667,6 +678,7 @@ km_fw_2l <- kmeans(scale(prepared_data_fw[no_bundes_fw, ]), centers = 3, nstart 
 table(three_leagues = km_fw$cluster[no_bundes_fw], two_leagues = km_fw_2l$cluster)
 
 no_bundes_mf <- !str_detect(cleaned_data$league[cleaned_data$pos == "MF"], "Bundesliga")
+set.seed(123)
 km_mf_2l <- kmeans(scale(prepared_data_mf[no_bundes_mf, ]), centers = 3, nstart = 25)
 table(three_leagues = km_mf$cluster[no_bundes_mf], two_leagues = km_mf_2l$cluster)
 
@@ -680,8 +692,8 @@ adjustedRandIndex(km_fw$cluster[no_bundes_fw], km_fw_2l$cluster)
 adjustedRandIndex(km_mf$cluster[no_bundes_mf], km_mf_2l$cluster)
 adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster)
 
-# most players keep their group without the Bundesliga (FW 86/88, MF 254/282, DF 209/236).
-# so the profiles do not depend on the leagues included.
+# Most players keep their group without the Bundesliga (FW 86/88, MF 254/283, DF 208/235;
+# ARI 0.94, 0.77, 0.75), so the profiles do not depend on the leagues included.
 
 
 
@@ -725,7 +737,7 @@ cp_opt <- arbol_full$cptable[which.min(arbol_full$cptable[, "xerror"]), "CP"]
 cp_opt
 arbol <- prune(arbol_full, cp = cp_opt)
 
-plot(arbol, uniform = TRUE, margin = 0.1); text(arbol, cex = 0.8)  # the pruned tree
+plot(arbol, uniform = TRUE, margin = 0.15); text(arbol, cex = 0.7)  # the pruned tree
 # If you installed rpart.plot, use this instead for a prettier tree:
 # rpart.plot(arbol)
 
