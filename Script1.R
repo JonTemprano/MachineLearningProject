@@ -445,10 +445,15 @@ table(cutree(hclust(distance_matrix, method = "average"), k = 3))   # 844 - 13 -
 #  - It gives groups of similar size (535 - 226 - 98), comparable to the k-means clusters.
 
 hc_ward <- hclust(distance_matrix, method = "ward.D2")
-fviz_dend(hc_ward, k = 3, show_labels = FALSE, main = "Dendrogram - all players") +
-  theme(legend.position = "none")
 hc_clusters <- cutree(hc_ward, k = 3)
 table(hc_clusters)
+p <- fviz_dend(hc_ward, k = 3, show_labels = FALSE, lwd = 0.4, main = "Dendrogram - all players"
+) +
+  scale_linewidth_identity() +
+  theme(legend.position = "none")
+
+p
+
 
 # Comparison: the cluster numbers are arbitrary (cluster 1 of k-means can be cluster 2 of hclust),
 # so in the table we look for one big cell in each row.
