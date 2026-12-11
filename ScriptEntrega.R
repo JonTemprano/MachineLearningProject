@@ -325,7 +325,6 @@ diag(cor_remaining) <- 0   # each variable has correlation 1 with itself, we ign
 max_cor <- apply(cor_remaining, 1, max)
 sort(round(max_cor, 2))    # the table we use to justify the cut
 
-#676767
 isolated_vars <- names(max_cor[max_cor < 0.45])
 isolated_vars  # np_g_minus_xg_p90 is no longer isolated after the per-90 fix
 
@@ -492,7 +491,7 @@ table(kmeans = km_fw$cluster, hclust = hc_clusters_fw)
 mean(silhouette(km_fw$cluster, dist_fw)[, 3])
 mean(silhouette(hc_clusters_fw, dist_fw)[, 3])
 
-#We can see that, k-means 1 = creative/wide forwards (Brahim Diaz, Griezmann) and 2 = box strikers (high xG, aerial duels),
+#We can see that, cluster 2 = creative/wide forwards (Brahim Diaz, Griezmann) and 1 = box strikers (high xG, aerial duels),
 #Both methods give pretty much the same clusters, however Hierarchical Clustering tends to assigning more players into the
 #"creative" cluster, this may be given by the goals scored and similar variables.
 
@@ -617,33 +616,33 @@ table(kmeans = km_df$cluster, hclust = hc_clusters_df)
 mean(silhouette(km_df$cluster, dist_df)[, 3])
 mean(silhouette(hc_clusters_df, dist_df)[, 3])
 
-#kmeans 1 -> hclust 2 = classic centre-backs (most clearances 5.64, aerial duels 58.3%).
-#kmeans 2 -> hclust 1 = ball-playing defenders, here we can find players with higher values on the offensive stats
+#kmeans 1 -> hclust 2 = classic centre-backs (most clearances 5.83, aerial duels 58.3%).
+#kmeans 2 -> hclust 1 = full backs/ball-playing defenders, here we can find players with higher values on the offensive stats
 #(accurateFinalThirdPasses_p90 9.93, successfulDribbles_p90 0.67 and etc),
 
-# Both methods agree again in both of the groups but as with the previous positions there are some outliers.
+#Both methods agree again in both of the groups but as with the previous positions there are some outliers.
 
 
 
-#### SENSITIVITY ANALYSIS, ARE THE PROFILES THE SAME WITHOUT THE BUNDESLIGA
+#### SENSITIVITY ANALYSIS, ARE THE PROFILES THE SAME WITHOUT THE BUNDESLIGA?
 # We repeat k-means for each position only with Premier League and LaLiga players
 # and check if those players end up in the same clusters as before.
-# Cluster numbers are arbitrary (cluster 1 with 3 leagues can be cluster 2 with 2 leagues), so
-# if each row of the table has one big cell, our profiles do not depend on which leagues we include.
+# Cluster numbers are arbitrary, so if each row of the table has one big cell, 
+#our profiles do not depend on which leagues we include.
 
 no_bundes_fw <- !str_detect(cleaned_data$league[cleaned_data$pos == "FW"], "Bundesliga")
 set.seed(123)
-km_fw_2l <- kmeans(scale(prepared_data_fw[no_bundes_fw, ]), centers = 3, nstart = 25)
+km_fw_2l <- kmeans(scale(prepared_data_fw[no_bundes_fw, ]), centers = 2, nstart = 25)
 table(three_leagues = km_fw$cluster[no_bundes_fw], two_leagues = km_fw_2l$cluster)
 
 no_bundes_mf <- !str_detect(cleaned_data$league[cleaned_data$pos == "MF"], "Bundesliga")
 set.seed(123)
-km_mf_2l <- kmeans(scale(prepared_data_mf[no_bundes_mf, ]), centers = 3, nstart = 25)
+km_mf_2l <- kmeans(scale(prepared_data_mf[no_bundes_mf, ]), centers = 2, nstart = 25)
 table(three_leagues = km_mf$cluster[no_bundes_mf], two_leagues = km_mf_2l$cluster)
 
 no_bundes_df <- !str_detect(cleaned_data$league[cleaned_data$pos == "DF"], "Bundesliga")
 set.seed(123)
-km_df_2l <- kmeans(scale(prepared_data_df[no_bundes_df, ]), centers = 3, nstart = 25)
+km_df_2l <- kmeans(scale(prepared_data_df[no_bundes_df, ]), centers = 2, nstart = 25)
 table(three_leagues = km_df$cluster[no_bundes_df], two_leagues = km_df_2l$cluster)
 
 # Same check as one number per position (ARI close to 1 = profiles do not change)
@@ -651,8 +650,8 @@ adjustedRandIndex(km_fw$cluster[no_bundes_fw], km_fw_2l$cluster)
 adjustedRandIndex(km_mf$cluster[no_bundes_mf], km_mf_2l$cluster)
 adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster)
 
-# Most players keep their group without the Bundesliga (FW 86/88, MF 254/283, DF 208/235;
-# ARI 0.94, 0.77, 0.75), so the profiles do not depend on the leagues included.
+# Most players keep their group without the Bundesliga (FW 87/88, MF 271/283, DF 234/235;
+# ARI 0.95, 0.84, 0.98), so the profiles do not depend on the leagues included.
 
 
 
@@ -712,10 +711,11 @@ round(tree_pruned$variable.importance, 1)
 
 #Results:
 # - Overall accuracy of 85.21% 
-# - F1 is similar for the three positions (DF 0.87, FW 0.83, MF 0.85), so the class imbalance
+# - F1 is similar for the three positions (DF 0.87, FW 0.79, MF 0.83), so the class imbalance
 # does not hide a bad performance on forwards.
-# - DF and FW are never confused with each other: all errors involve MF (14 MFs are predicted as DF, 5 MFs as FW,
-# 12 DFs as MF, and 7 FWs as MF.). This agrees with the clustering: midfielders are the
+# - DF and FW are confused only once, probably because of a really offensive left or right back. 
+#However, the majority of errors involve MF (14 MFs are predicted as DF, 8 MFs as FW,
+# 11 DFs as MF, and 7 FWs as MF.). This agrees with the clustering: midfielders are the
 # "intermediate" profile. 
 # - Most important variables: clearances, possession won in the attacking third and ball
 # recoveries, in other words, defensive work and how high up the pitch a player recovers the ball.
