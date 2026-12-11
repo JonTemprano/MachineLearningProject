@@ -483,11 +483,13 @@ data.frame(player = player_names_fw, cluster = km_fw$cluster) %>%
 # sum of squares the least, which is what k-means minimises, so both methods have the same goal.
 
 # we tried with single, complete and average linkage, and got one huge cluster and a few tiny ones (outliers). the same happened with other positions.
+
+dist_fw <- dist(scaled_data_fw, method = "euclidean")
 table(cutree(hclust(dist_fw, method = "single"), k = 2))
 table(cutree(hclust(dist_fw, method = "complete"), k = 2))
 table(cutree(hclust(dist_fw, method = "average"), k = 2))
 
-dist_fw <- dist(scaled_data_fw, method = "euclidean")
+
 hc_fw <- hclust(dist_fw, method = "ward.D2")
 fviz_dend(hc_fw, k = 2, show_labels = FALSE, main = "Dendrogram - forwards") + theme(legend.position = "none")
 hc_clusters_fw <- cutree(hc_fw, k = 2)
