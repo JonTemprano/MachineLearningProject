@@ -1,25 +1,29 @@
 % Options for packages loaded elsewhere
+% Options for packages loaded elsewhere
 \PassOptionsToPackage{unicode}{hyperref}
 \PassOptionsToPackage{hyphens}{url}
 \PassOptionsToPackage{dvipsnames,svgnames,x11names}{xcolor}
 %
 \documentclass[
-]{article}
-
+  letterpaper,
+  DIV=11,
+  numbers=noendperiod]{scrartcl}
+\usepackage{xcolor}
 \usepackage{amsmath,amssymb}
+\setcounter{secnumdepth}{5}
 \usepackage{iftex}
 \ifPDFTeX
   \usepackage[T1]{fontenc}
   \usepackage[utf8]{inputenc}
   \usepackage{textcomp} % provide euro and other symbols
 \else % if luatex or xetex
-  \usepackage{unicode-math}
+  \usepackage{unicode-math} % this also loads fontspec
   \defaultfontfeatures{Scale=MatchLowercase}
   \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
 \fi
 \usepackage{lmodern}
-\ifPDFTeX\else  
-    % xetex/luatex font selection
+\ifPDFTeX\else
+  % xetex/luatex font selection
 \fi
 % Use upquote if available, for straight quotes in verbatim environments
 \IfFileExists{upquote.sty}{\usepackage{upquote}}{}
@@ -37,9 +41,6 @@
 }{% if KOMA class
   \KOMAoptions{parskip=half}}
 \makeatother
-\usepackage{xcolor}
-\setlength{\emergencystretch}{3em} % prevent overfull lines
-\setcounter{secnumdepth}{5}
 % Make \paragraph and \subparagraph free-standing
 \makeatletter
 \ifx\paragraph\undefined\else
@@ -65,8 +66,8 @@
 \makeatother
 
 
-\providecommand{\tightlist}{%
-  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}\usepackage{longtable,booktabs,array}
+\usepackage{longtable,booktabs,array}
+\newcounter{none} % for unnumbered tables
 \usepackage{calc} % for calculating minipage widths
 % Correct order of tables after \paragraph or \subparagraph
 \usepackage{etoolbox}
@@ -92,8 +93,23 @@
 \def\fps@figure{htbp}
 \makeatother
 
+
+
+
+
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+
+
+ 
+
+
 \usepackage{float}
 \floatplacement{table}{H}
+\KOMAoption{captions}{tableheading}
 \makeatletter
 \@ifpackageloaded{caption}{}{\usepackage{caption}}
 \AtBeginDocument{%
@@ -135,11 +151,9 @@
 \@ifpackageloaded{caption}{}{\usepackage{caption}}
 \@ifpackageloaded{subcaption}{}{\usepackage{subcaption}}
 \makeatother
-
 \usepackage{bookmark}
-
 \IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
-\urlstyle{same} % disable monospaced font for URLs
+\urlstyle{same}
 \hypersetup{
   pdftitle={Clustering football player profiles},
   pdfauthor={Paul Cendoya, Aner Fernandez, Jon Temprano, Iker Zabala},
@@ -154,7 +168,6 @@
 \title{Clustering football player profiles}
 \author{Paul Cendoya, Aner Fernandez, Jon Temprano, Iker Zabala}
 \date{}
-
 \begin{document}
 \maketitle
 
@@ -264,7 +277,7 @@ steps:
 
 \begin{table}
 
-\caption{Players kept after each cleaning step}
+\caption{\label{tab:unnamed-chunk-2}Players kept after each cleaning step}
 \centering
 \begin{tabular}[t]{lr}
 \toprule
@@ -532,7 +545,7 @@ averages we gave a name to each cluster:
 
 \begin{table}
 
-\caption{K-means clusters (k = 3) against positions}
+\caption{\label{tab:unnamed-chunk-9}K-means clusters (k = 3) against positions}
 \centering
 \begin{tabular}[t]{lrrr}
 \toprule
@@ -547,7 +560,7 @@ MF & 204 & 137 & 70\\
 
 \begin{table}
 
-\caption{Average per 90 minutes of some key variables in each k-means cluster}
+\caption{\label{tab:unnamed-chunk-10}Average per 90 minutes of some key variables in each k-means cluster}
 \centering
 \begin{tabular}[t]{lrrrrrrrrr}
 \toprule
@@ -580,7 +593,7 @@ position}\label{profiles-inside-each-position}
 
 \begin{table}
 
-\caption{K-means profiles inside each position (k = 2)}
+\caption{\label{tab:unnamed-chunk-12}K-means profiles inside each position (k = 2)}
 \centering
 \begin{tabular}[t]{lrrrrrrrrr}
 \toprule
@@ -625,7 +638,7 @@ We named the clusters of each position by looking at their averages
 
 \begin{table}
 
-\caption{Comparison of k-means and Ward inside each position}
+\caption{\label{tab:unnamed-chunk-13}Comparison of k-means and Ward inside each position}
 \centering
 \begin{tabular}[t]{lrrrr}
 \toprule
@@ -663,7 +676,7 @@ defenders}
 
 \begin{table}
 
-\caption{Players that keep their k-means group when the Bundesliga is removed}
+\caption{\label{tab:unnamed-chunk-15}Players that keep their k-means group when the Bundesliga is removed}
 \centering
 \begin{tabular}[t]{lrrr}
 \toprule
@@ -686,7 +699,7 @@ decided to keep the three leagues because we have more players.
 
 \begin{table}
 
-\caption{Accuracy of the classification tree}
+\caption{\label{tab:unnamed-chunk-16}Accuracy of the classification tree}
 \centering
 \begin{tabular}[t]{llr}
 \toprule
@@ -709,7 +722,7 @@ interpret, and the difference is small.
 
 \begin{table}
 
-\caption{Confusion matrix of the pruned tree (test set)}
+\caption{\label{tab:unnamed-chunk-17}Confusion matrix of the pruned tree (test set)}
 \centering
 \begin{tabular}[t]{lrrr}
 \toprule
@@ -724,7 +737,7 @@ MF & 14 & 8 & 101\\
 
 \begin{table}
 
-\caption{Precision, recall and F1 for each position (test set)}
+\caption{\label{tab:unnamed-chunk-18}Precision, recall and F1 for each position (test set)}
 \centering
 \begin{tabular}[t]{lrrr}
 \toprule
