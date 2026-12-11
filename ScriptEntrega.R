@@ -24,6 +24,8 @@ library(factoextra)
 library(rpart)
 library(cluster)
 library(mclust)
+library(rpart.plot)
+library(caret)
 
 set.seed(123)
 
@@ -341,8 +343,7 @@ var_explained <- pca$sdev^2 / sum(pca$sdev^2)
 # Scree plot: variance/inertia explained by each component. Used to justify how many PCs we keep.
 fviz_eig(pca, ncp = 12, addlabels = TRUE)
 
-#676767
-# weight of each variable in the first 3 components. A variable with a large
+# Weight of each variable in the first 3 components. A variable with a large
 # (positive or negative) loading is important for that component. We use them to give a meaning to each PC.
 round(pca$rotation[, 1:3], 2)
 
@@ -350,7 +351,6 @@ round(pca$rotation[, 1:3], 2)
 fviz_pca_var(pca, select.var = list(contrib = 12), repel = TRUE)
 
 # PCA plot by position, does a defender play statistically like a defender and a forward like a forward?
-#676767
 datos_pca <- as.data.frame(pca$x[, 1:2])
 datos_pca$pos <- cleaned_data$pos
 
@@ -425,65 +425,6 @@ cleaned_data %>%
   mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
   print(width = Inf)
 
-
-#### HIERARCHICAL CLUSTERING (all players) AND COMPARISON WITH K-MEANS
-# Same data as k-means (the 8 PCs) and Euclidean distance, so that the comparison is fair.
-distance_matrix <- dist(datos_kmeans, method = "euclidean")
-
-#Now that the distance matrix is computed, we want to make the actual clustering with the three types of linkage
-
-hc_single <- hclust(distance_matrix, method = "single")
-hc_complete <- hclust(distance_matrix, method = "complete")
-hc_average <- hclust(distance_matrix, method = "average")
-
-#Once computed the clustering we start looking what we got
-table(cutree(hc_single, k = 3))    # 857 - 1 - 1
-table(cutree(hc_complete, k = 3))  # 758 - 79 - 22
-table(cutree(hc_average, k = 3))   # 844 - 13 - 2
-
-#676767 texto hau locura bat dek
-# All of them give one huge group and very small ones (1-2 outlier players):
-#  - single linkage uses the distance between the two CLOSEST players of each group, so groups
-#    grow by "chaining" one player after another and almost everybody ends in the same cluster.
-#  - complete and average linkage are less extreme, but a few very unusual players are still
-#    so far from the rest that they form their own clusters.
-# These clusters do not describe playing profiles, and they cannot be compared with k-means.
-
-# Therefore we use Ward linkage. At each step, Ward joins the two clusters whose union
-# increases the within-cluster sum of squares (WCSS) the least.
-#  - It is still hierarchical clustering (same algorithm, same dendrogram); only the rule
-#    to decide which two groups are joined changes.
-#  - WCSS is exactly what k-means minimises, so both methods have the same objective.
-#    Any difference between them comes from how they search (step by step vs iterative
-#    reassignment), which makes the comparison fair.
-#  - It gives groups of similar size (535 - 226 - 98), comparable to the k-means clusters.
-
-hc_ward <- hclust(distance_matrix, method = "ward.D2")
-hc_clusters <- cutree(hc_ward, k = 3)
-table(hc_clusters)
-p <- fviz_dend(hc_ward, k = 3, show_labels = FALSE, lwd = 0.4, main = "Dendrogram - all players"
-) +
-  scale_linewidth_identity() +
-  theme(legend.position = "none")
-
-p
-
-
-# Comparison: the cluster numbers are arbitrary (cluster 1 of k-means can be cluster 2 of hclust),
-# so in the table we look for one big cell in each row.
-table(kmeans = km$cluster, hclust = hc_clusters)
-mean(silhouette(km$cluster, distance_matrix)[, 3])
-mean(silhouette(hc_clusters, distance_matrix)[, 3])
-adjustedRandIndex(km$cluster, hc_clusters)          # k-means vs hclust
-adjustedRandIndex(km$cluster, cleaned_data$pos)     # k-means clusters vs positions
-adjustedRandIndex(hc_clusters, cleaned_data$pos)    # hclust clusters vs positions
-
-# Result: both methods agree on the finishers (165/182) and the defensive players (434/435),
-# but hclust splits the "creators" cluster (91/91/60): it is the least defined profile.
-table(cleaned_data$pos, hc_clusters)  # hclust clusters vs positions
-
-table(cleaned_data$pos, cleaned_data$cluster)#k-means clusters vs positions
-
 #### CLUSTERING BY POSITION
 
 #Once taken the overview, we ended up with some player profiles, so now, we are going
@@ -550,10 +491,8 @@ hc_clusters_fw <- cutree(hc_fw, k = 2)
 table(kmeans = km_fw$cluster, hclust = hc_clusters_fw)
 mean(silhouette(km_fw$cluster, dist_fw)[, 3])
 mean(silhouette(hc_clusters_fw, dist_fw)[, 3])
-#676767 adjustRandIndex zerdeken jakin gabe segitzeit
-adjustedRandIndex(km_fw$cluster, hc_clusters_fw)
 
-#We can see that, k-means 1 = creative/wide forwards (Brahum Diaz, Griezmann) and 2 = box strikers (high xG, aerial duels),
+#We can see that, k-means 1 = creative/wide forwards (Brahim Diaz, Griezmann) and 2 = box strikers (high xG, aerial duels),
 #Both methods give pretty much the same clusters, however Hierarchical Clustering tends to assigning more players into the
 #"creative" cluster, this may be given by the goals scored and similar variables.
 
@@ -616,9 +555,6 @@ table(kmeans = km_mf$cluster, hclust = hc_clusters_mf)
 mean(silhouette(km_mf$cluster, dist_mf)[, 3])
 mean(silhouette(hc_clusters_mf, dist_mf)[, 3])
 
-#676767 haure berdin, etzakit zerdan
-adjustedRandIndex(km_mf$cluster, hc_clusters_mf)
-
 #kmeans 1 -> hclust 2 = playmakers / holding midfielders, in this cluster we find a more conservative/ defensive profile
 #kmeans 2 -> hclustt 1 = ofensive midfielders or wingers in this clusters we find the ofensive ones
 # Both methods agree on the attackers and playmakers
@@ -680,12 +616,108 @@ hc_clusters_df <- cutree(hc_df, k = 2)
 table(kmeans = km_df$cluster, hclust = hc_clusters_df)
 mean(silhouette(km_df$cluster, dist_df)[, 3])
 mean(silhouette(hc_clusters_df, dist_df)[, 3])
-adjustedRandIndex(km_df$cluster, hc_clusters_df)
 
 #kmeans 1 -> hclust 2 = classic centre-backs (most clearances 5.64, aerial duels 58.3%).
 #kmeans 2 -> hclust 1 = ball-playing defenders, here we can find players with higher values on the offensive stats
 #(accurateFinalThirdPasses_p90 9.93, successfulDribbles_p90 0.67 and etc),
-# 
+
 # Both methods agree again in both of the groups but as with the previous positions there are some outliers.
 
 
+
+#### SENSITIVITY ANALYSIS, ARE THE PROFILES THE SAME WITHOUT THE BUNDESLIGA
+# We repeat k-means for each position only with Premier League and LaLiga players
+# and check if those players end up in the same clusters as before.
+# Cluster numbers are arbitrary (cluster 1 with 3 leagues can be cluster 2 with 2 leagues), so
+# if each row of the table has one big cell, our profiles do not depend on which leagues we include.
+
+no_bundes_fw <- !str_detect(cleaned_data$league[cleaned_data$pos == "FW"], "Bundesliga")
+set.seed(123)
+km_fw_2l <- kmeans(scale(prepared_data_fw[no_bundes_fw, ]), centers = 3, nstart = 25)
+table(three_leagues = km_fw$cluster[no_bundes_fw], two_leagues = km_fw_2l$cluster)
+
+no_bundes_mf <- !str_detect(cleaned_data$league[cleaned_data$pos == "MF"], "Bundesliga")
+set.seed(123)
+km_mf_2l <- kmeans(scale(prepared_data_mf[no_bundes_mf, ]), centers = 3, nstart = 25)
+table(three_leagues = km_mf$cluster[no_bundes_mf], two_leagues = km_mf_2l$cluster)
+
+no_bundes_df <- !str_detect(cleaned_data$league[cleaned_data$pos == "DF"], "Bundesliga")
+set.seed(123)
+km_df_2l <- kmeans(scale(prepared_data_df[no_bundes_df, ]), centers = 3, nstart = 25)
+table(three_leagues = km_df$cluster[no_bundes_df], two_leagues = km_df_2l$cluster)
+
+# Same check as one number per position (ARI close to 1 = profiles do not change)
+adjustedRandIndex(km_fw$cluster[no_bundes_fw], km_fw_2l$cluster)
+adjustedRandIndex(km_mf$cluster[no_bundes_mf], km_mf_2l$cluster)
+adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster)
+
+# Most players keep their group without the Bundesliga (FW 86/88, MF 254/283, DF 208/235;
+# ARI 0.94, 0.77, 0.75), so the profiles do not depend on the leagues included.
+
+
+
+#### CLASSIFICATION, CAN WE PREDICT THE POSITION FROM THE STATS?
+
+# Here, we train a classification tree with part of the players (train) and check it with the rest (test).
+#We used "data_with_na", because, in previous parts of the analysis (Missing Values section), we ended up filling NA's with the mean of the position, 
+#and that is exactly what we want to predict in this part (possible data leakage). rpart can handle NA's.
+datos_clas <- data.frame(pos = factor(data_with_na$pos), data_with_na[pca_vars])
+
+#70-30 train/test split, while keeping the proportion for each position in both sets (stratified sampling).
+#if we used 80/20, the test set would have too few forwards. 
+set.seed(123)
+train_index <- createDataPartition(datos_clas$pos, p = 0.7, list = FALSE)
+train_data <- datos_clas[train_index, ]
+test_data  <- datos_clas[-train_index, ]
+
+# Check that both sets have the same proportion of positions
+prop.table(table(train_data$pos))
+prop.table(table(test_data$pos))
+
+#We have to train the classification tree (in this case, by using 10-fold cross-validation)
+set.seed(123)
+tree_full <- rpart(
+  pos ~ .,
+  data = train_data,
+  method = "class",
+  control = rpart.control(cp = 0, xval = 10)
+)
+plotcp(tree_full)
+#by using cp = 0, tree tends to be overfit. we want to see all of the possibilities and then 
+#take the one with the lowest cross-validation error and prune the tree accordingly 
+
+cp_opt <- tree_full$cptable[
+  which.min(tree_full$cptable[, "xerror"]), "CP"
+]
+tree_pruned <- prune(tree_full, cp = cp_opt)
+rpart.plot(tree_pruned)
+
+#the predictions themselves
+pred_train <- predict(tree_pruned, newdata = train_data, type = "class")
+pred_test  <- predict(tree_pruned, newdata = test_data,  type = "class")
+pred_test_full <- predict(tree_full, newdata = test_data, type = "class")
+
+#test set results
+confusionMatrix(pred_test, test_data$pos, mode="everything")
+
+#accuracy. 
+#we compare train vs test, to see if there is overfitting (train being way higher than test)
+#and pred_test (the pruned one) with pred_test_full, to see if the pruning was worth it.
+mean(pred_train == train_data$pos)
+mean(pred_test == test_data$pos)
+mean(pred_test_full == test_data$pos)
+
+#variable importance while branching tree
+round(tree_pruned$variable.importance, 1)
+
+#Results:
+# - Overall accuracy of 85.21% 
+# - F1 is similar for the three positions (DF 0.87, FW 0.83, MF 0.85), so the class imbalance
+# does not hide a bad performance on forwards.
+# - DF and FW are never confused with each other: all errors involve MF (14 MFs are predicted as DF, 5 MFs as FW,
+# 12 DFs as MF, and 7 FWs as MF.). This agrees with the clustering: midfielders are the
+# "intermediate" profile. 
+# - Most important variables: clearances, possession won in the attacking third and ball
+# recoveries, in other words, defensive work and how high up the pitch a player recovers the ball.
+# - Pruned tree is slightly less accurate than the full one. Given the low difference,
+# and considering that it is less complex and easier to interpret, we keep the pruned one.
