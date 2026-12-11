@@ -24,6 +24,9 @@ library(factoextra)
 library(rpart)
 library(cluster)
 library(mclust)
+library(caret)
+library(rpart.plot)
+
 
 set.seed(123)
 
@@ -704,88 +707,67 @@ adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster)
 
 
 #### CLASSIFICATION, CAN WE PREDICT THE POSITION FROM THE STATS?
-# Supervised counterpart of the clustering question. We train a classification tree (CART)
-# with 70% of the players and evaluate it with the other 30% (train/test split).
 
-# We start from the data BEFORE the position-based imputation (data_with_na), so the
-# position is not used to build the predictors. Same rows and order as cleaned_data.
+# Here, we train a classification tree with part of the players (train) and check it with the rest (test).
+#We used "data_with_na", because, in previous parts of the analysis (Missing Values section), we ended up filling NA's with the mean of the position, 
+#and that is exactly what we want to predict in this part (possible data leakage). rpart can handle NA's.
 datos_clas <- data.frame(pos = factor(data_with_na$pos), data_with_na[pca_vars])
 
-# Stratified split: 70% of each position goes to train, so train and test keep
-# the same proportion of DF / MF / FW.
+#70-30 train/test split, while keeping the proportion for each position in both sets (stratified sampling).
+#if we used 80/20, the test set would have too few forwards. 
 set.seed(123)
-train <- unlist(lapply(split(seq_len(nrow(datos_clas)), datos_clas$pos),
-                       function(rows) sample(rows, round(0.7 * length(rows)))))
-prop.table(table(datos_clas$pos[train]))
-prop.table(table(datos_clas$pos[-train]))
+train_index <- createDataPartition(datos_clas$pos, p = 0.7, list = FALSE)
+train_data <- datos_clas[train_index, ]
+test_data  <- datos_clas[-train_index, ]
 
-# Imputation with the median of the TRAIN set only (no position, no test information)
-train_medians <- sapply(datos_clas[train, pca_vars], median, na.rm = TRUE)
-for (v in pca_vars) {
-  datos_clas[[v]][is.na(datos_clas[[v]])] <- train_medians[v]
-}
-sum(is.na(datos_clas))
+# Check that both sets have the same proportion of positions
+prop.table(table(train_data$pos))
+prop.table(table(test_data$pos))
 
-# Baseline: always predicting the most frequent position. The tree must clearly beat it.
-baseline <- max(prop.table(table(datos_clas$pos[-train])))
-baseline
+#We have to train the classification tree (in this case, by using 10-fold cross-validation)
+tree_full <- rpart(
+  pos ~ .,
+  data = train_data,
+  method = "class",
+  control = rpart.control(cp = 0, xval = 10)
+)
+plotcp(tree_full)
+#by using cp = 0, tree tends to be overfit. we want to see all of the possibilities and then 
+#take the one with the lowest cross-validation error and prune the tree accordingly 
 
-# 1) Full tree: we grow it with cp = 0 and let rpart's 10-fold cross-validation estimate the error
-set.seed(123)
-arbol_full <- rpart(pos ~ ., data = datos_clas[train, ], method = "class",
-                    control = rpart.control(cp = 0, xval = 10))
+cp_opt <- tree_full$cptable[
+  which.min(tree_full$cptable[, "xerror"]), "CP"
+]
+tree_pruned <- prune(tree_full, cp = cp_opt)
+rpart.plot(tree_pruned)
 
-# 2) Hyperparameter tuning: complexity parameter (cp). We keep the cp with the lowest
-# cross-validation error (xerror) and prune the tree with it.
-printcp(arbol_full)
-plotcp(arbol_full)
-cp_opt <- arbol_full$cptable[which.min(arbol_full$cptable[, "xerror"]), "CP"]
-cp_opt
-arbol <- prune(arbol_full, cp = cp_opt)
+#the predictions themselves
+pred_train <- predict(tree_pruned, newdata = train_data, type = "class")
+pred_test  <- predict(tree_pruned, newdata = test_data,  type = "class")
+pred_test_full <- predict(tree_full, newdata = test_data, type = "class")
 
-plot(arbol, uniform = TRUE, margin = 0.15); text(arbol, cex = 0.7)  # the pruned tree
-# If you installed rpart.plot, use this instead for a prettier tree:
-# rpart.plot(arbol)
+#test set results
+confusionMatrix(pred_test, test_data$pos, mode="everything")
 
-# Metrics: accuracy, and precision / recall / F1 for each position.
-# Accuracy alone hides errors in the smaller class (FW), so we also give per-class metrics
-# and balanced accuracy (mean recall of the 3 classes).
-evaluate <- function(real, pred) {
-  cm <- table(real = real, predicted = pred)
-  precision <- diag(cm) / colSums(cm)
-  recall    <- diag(cm) / rowSums(cm)
-  f1        <- 2 * precision * recall / (precision + recall)
-  print(cm)
-  print(round(data.frame(precision, recall, f1), 2))
-  c(accuracy = mean(real == pred), balanced_accuracy = mean(recall))
-}
+#accuracy. 
+#we compare train vs test, to see if there is overfitting (train being way higher than test)
+#and pred_test (the pruned one) with pred_test_full, to see if the pruning was worth it.
+mean(pred_train == train_data$pos)
+mean(pred_test == test_data$pos)
+mean(pred_test_full == test_data$pos)
 
-test_real <- datos_clas$pos[-train]
-pred_full <- predict(arbol_full, datos_clas[-train, ], type = "class")
-pred      <- predict(arbol,      datos_clas[-train, ], type = "class")
+#variable importance while branching tree
+round(tree_pruned$variable.importance, 1)
 
-res_full   <- evaluate(test_real, pred_full)   # full tree (overfitted?)
-res_pruned <- evaluate(test_real, pred)        # pruned tree
+#Results:
+# - Overall accuracy of 85.21% 
+# - F1 is similar for the three positions (DF 0.87, FW 0.83, MF 0.85), so the class imbalance
+# does not hide a bad performance on forwards.
+# - DF and FW are never confused with each other: all errors involve MF (14 MFs are predicted as DF, 5 MFs as FW,
+# 12 DFs as MF, and 7 FWs as MF.). This agrees with the clustering: midfielders are the
+# "intermediate" profile. 
+# - Most important variables: clearances, possession won in the attacking third and ball
+# recoveries, in other words, defensive work and how high up the pitch a player recovers the ball.
+# - Pruned tree is slightly less accurate than the full one. Given the low difference,
+# and considering that it is less complex and easier to interpret, we keep the pruned one.
 
-# Comparison table for the report
-round(rbind(baseline = c(accuracy = baseline, balanced_accuracy = 1/3),
-            full_tree = res_full,
-            pruned_tree = res_pruned), 3)
-
-round(arbol$variable.importance, 1)            # most important variables
-
-
-
-# Results (test set, 257 players):
-#  - Baseline (always MF): 47.9% accuracy. Pruned tree: 84.8% accuracy, 0.84 balanced accuracy,
-#    so the stats clearly identify the position.
-#  - Full tree (11 splits) 85.2% vs pruned tree (7 splits, cp = 0.0064) 84.8%: pruning gives a
-#    simpler tree with practically the same performance, so the full tree was slightly overfitted.
-#  - F1 is similar for the three positions (DF 0.86, FW 0.83, MF 0.85), so the class imbalance
-#    does not hide a bad performance on forwards.
-#  - DF and FW are never confused with each other: all errors involve MF (16 DF and 7 FW predicted
-#    as MF, 11 MF predicted as DF). This agrees with the clustering: midfielders are the
-#    "intermediate" profile.
-#  - Most important variables: clearances, possession won in the attacking third and ball
-#    recoveries, i.e. defensive work and how high up the pitch a player recovers the ball.
-# Note: the previous version gave 86%, but it imputed NAs with the position mean (data leakage).
