@@ -10,7 +10,7 @@ The goal is to see if the playing styles given by the data match traditional foo
 
 ## Project Structure
 * `data.csv` — Raw dataset containing player statistics from FBref, SofaScore, and Understat.
-* `ScriptDelivery.R` — Main R script with data cleaning, PCA, clustering, and decision tree classification.
+* `ScriptEntrega.R` — Main R script with data cleaning, PCA, clustering, and decision tree classification.
 * `Delivery_PDF.pdf` — Written report explaining the steps followed and results obtained in detail.
 * `README.md` — Project summary and instructions to run the code.
 
