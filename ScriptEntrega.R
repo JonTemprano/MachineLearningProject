@@ -1,22 +1,3 @@
-#Possible ways to direct this analysis:
-# Classification:
-#   - Take into account certain variables, understand how they work / influence and try to predict positions of
-#     the players (train/test split, understanding which have more importance than the other ones, f. ex.)
-# 
-# Clustering:
-#   - Understanding different profiles/playstyles of players based on the stats. Does 'el ojímetro' or what's seen
-#     by the human eye (scouts, coaches, GMs...) match what the data shows?
-#   - Up to which point do these identified profiles match the traditional football positions?
-#   - Calculate no. of clusters based on elbow method.
-#   - Or use hierarchical and compare both methods.
-
-# PCA:
-#   - Create components to identify which variables/dimensions explain differences among players.
-#   - Representing players in 2D graphs, based on the components.
-#   - Analyse possible patterns related to positions.
-
-
-
 ####SETUP
 
 library(tidyverse)
@@ -126,15 +107,15 @@ performance_vars <- c(
   "possessionLost_p90", "touches_p90", "wasFouled_p90"
 )
 
-#These ones above are all the performance variables available after cleaning. They will later be used 
-#for PCA, clustering...
+#These ones above are all the performance variables available after cleaning. 
+#They will later be used for PCA, clustering...
 
 # Dividing by zero (or the source itself) can leave Inf/NaN values (e.g. one
 # player has an infinite tackles_won_p90). We turn them into NA, which will be handled
 # later on with the rest of missing values.
 
-#(at first, we had a case of a variable which got to infinite, and we had to manually correct that error.
-#putting this command here makes us prevent it).
+#(at first, we had a case of a variable which got to infinite, and we had 
+#to manually correct that error. putting this command here makes us prevent it).
 cleaned_data <- cleaned_data %>%
   mutate(across(all_of(performance_vars), ~ if_else(is.finite(.x), .x, NA_real_)))
 
@@ -155,7 +136,7 @@ cleaned_data <- cleaned_data %>%
   summarise(
     team = paste(unique(team), collapse = ", "),
     league = paste(unique(league), collapse = ", "),
-    pos = pos[which.max(original_min)],   # position at the club where he played the most minutes
+    pos = pos[which.max(original_min)],
     age = first(age),
     ss_ratio = mean(minutesPlayed, na.rm = TRUE) / sum(original_min),
     playing_time_min = sum(original_min),
@@ -169,6 +150,7 @@ cleaned_data <- cleaned_data %>%
 
 nrow(cleaned_data)
 funnel["after_merging_clubs"] <- nrow(cleaned_data)
+
 #Make players have just one position. We keep their main one. 
 #They are used for imputation and plots, so we want rare labels ("DF,MF", f.ex.),
 #not to form separate groups.
@@ -180,7 +162,7 @@ cleaned_data <- cleaned_data %>%
 
 # We keep players with at least 900 minutes, so stats are not biased by short
 # playing time (a player with one goal in his only game). This is done AFTER
-# merging clubs so that, e.g., 500 + 500 minutes in two clubs is not lost.
+# merging clubs so that, for example, 500 + 500 minutes in two clubs is not lost.
 cleaned_data = cleaned_data %>% filter(playing_time_min>=900)
 nrow(cleaned_data)
 funnel["min_900_minutes"] <- nrow(cleaned_data)
@@ -242,6 +224,7 @@ funnel
 
 colSums(is.na(cleaned_data[performance_vars])) %>% .[.>0]
 #With this command, we see which are the variables with NA's. 
+
 # We keep a copy WITH the NAs for the classification part. The imputation below uses the
 # position, and position is what the classifier predicts, so using the imputed data there
 # would leak the answer into the predictors (data leakage).
@@ -297,7 +280,7 @@ pca = prcomp(scaled_data, center = FALSE, scale. = FALSE)
 summary(pca)
 
 #With the 35 variables we need about 11 components to reach 80% of the variance. We need to take out redundant ones,
-#because we understand that they carry the same information. We keep just one of them
+#because we understand that they carry overlapping information. We keep just one of them.
 cor_matrix <- cor(cleaned_data[performance_vars])
 
 high_cor <- which(abs(cor_matrix) > 0.8 & upper.tri(cor_matrix), arr.ind=TRUE) #highest correlations, avoiding the same variable compared to itself.
@@ -307,7 +290,18 @@ data.frame(var1 = rownames(cor_matrix)[high_cor[, 1]],
            r    = round(cor_matrix[high_cor], 2)) %>%
   arrange(desc(abs(r)))
 
-#these are the ones we take out.
+
+#With a correlation above 0.8, two variables carry almost the same information, so we only need one of them.
+#In every pair of the table we remove one variable and keep the one that is more informative:
+# - np_xg_p90 instead of shots_p90, gls_p90 and bigChancesMissed_p90: xG measures the quality of the chances, not only
+# how many there are. Goals and big chances missed are rare events, so they are noisier.
+# - xa_p90 instead of key_passes_p90 and bigChancesCreated_p90: same idea, xA takes into account the quality of the pass.
+# - accurateFinalThirdPasses_p90 instead of accurateOppositionHalfPasses_p90: the latter is correlated with the final
+# third passes (0.87) and also with touches_p90 (0.81), so removing it solves both pairs.
+# - groundDuelsWonPercentage instead of totalDuelsWonPercentage: the total is a mix of ground and aerial duels,
+# and we keep both of those separately.
+# - blockedShots_p90 stays, because its only high correlation was with shots_p90, which is already removed.
+
 redundant_vars <- c("shots_p90", "gls_p90", "bigChancesMissed_p90",
                     "key_passes_p90", "bigChancesCreated_p90",
                     "accurateOppositionHalfPasses_p90", "totalDuelsWonPercentage")
@@ -465,9 +459,10 @@ table(km_fw$cluster)
 fviz_cluster(
   km_fw,
   data = scaled_data_fw,
-  geom = c("point"),
+  geom = c("point", "text"),
   repel = TRUE,
-  show.clust.cent = TRUE
+  show.clust.cent = TRUE,
+  labelsize = 7
 )
 
 prepared_data_fw %>%
@@ -487,6 +482,11 @@ data.frame(player = player_names_fw, cluster = km_fw$cluster) %>%
 # We use Ward linkage: at each step it joins the two groups that increase the within-cluster
 # sum of squares the least, which is what k-means minimises, so both methods have the same goal.
 
+# we tried with single, complete and average linkage, and got one huge cluster and a few tiny ones (outliers). the same happened with other positions.
+table(cutree(hclust(dist_fw, method = "single"), k = 2))
+table(cutree(hclust(dist_fw, method = "complete"), k = 2))
+table(cutree(hclust(dist_fw, method = "average"), k = 2))
+
 dist_fw <- dist(scaled_data_fw, method = "euclidean")
 hc_fw <- hclust(dist_fw, method = "ward.D2")
 fviz_dend(hc_fw, k = 2, show_labels = FALSE, main = "Dendrogram - forwards") + theme(legend.position = "none")
@@ -498,7 +498,7 @@ adjustedRandIndex(km_fw$cluster, hc_clusters_fw)
 # ARI k-means vs Ward = 0.62.
 
 #We can see that, cluster 2 = creative/wide forwards (Brahim Diaz, Griezmann) and 1 = box strikers (high xG, aerial duels),
-#Both methods give pretty much the same clusters, however Hierarchical Clustering tends to assign more players into the
+#Both methods give similar but not identical clusters, however Hierarchical Clustering tends to assign more players into the
 #"creative" cluster, this may be due to the goals scored and similar variables.
 
 ##### midfielders
@@ -533,7 +533,7 @@ table(km_mf$cluster)
 
 fviz_cluster(
   km_mf, data = scaled_data_mf,
-  geom = c("point"),
+  geom = c("point"), #in this one we haven't added the names to the points, can be added by using "text" as in the forwards' one. it's difficult to distinguish the names (they overlap) so it's taken away due to that.
   repel = TRUE,
   show.clust.cent = TRUE
 )
@@ -669,7 +669,7 @@ adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster)
 
 # Here, we train a classification tree with part of the players (train) and check it with the rest (test).
 #We used "data_with_na", because, in previous parts of the analysis (Missing Values section), we ended up filling NA's with the mean of the position, 
-#and that is exactly what we want to predict in this part (possible data leakage). rpart can handle NA's.
+#and the position is exactly what we want to predict in this part (possible data leakage). rpart can handle NA's.
 datos_clas <- data.frame(pos = factor(data_with_na$pos), data_with_na[pca_vars])
 
 #70-30 train/test split, while keeping the proportion for each position in both sets (stratified sampling).
@@ -722,13 +722,12 @@ round(tree_pruned$variable.importance, 1)
 
 #Results:
 # - Overall accuracy of 84.05% on the test set (86.0% on train)
-# - F1 is similar for the three positions (DF 0.87, FW 0.79, MF 0.83), so the class imbalance
-# does not hide a bad performance on forwards.
-# - DF and FW are confused only once, probably because of a really offensive left or right back. 
+# - F1 is similar for the three positions (DF 0.87, FW 0.79, MF 0.83). FW has the lowest F1 (0.79), probably because it is the smallest group, but it is still decent.
+# - DF and FW are confused only once, probably because of a really offensive left or right back (Christian Günter, in this case). 
 #However, the majority of errors involve MF (14 MFs are predicted as DF, 8 MFs as FW,
 # 11 DFs as MF, and 7 FWs as MF.). This agrees with the clustering: midfielders are the
 # "intermediate" profile. 
 # - Most important variables: clearances, possession won in the attacking third and ball
 # recoveries, in other words, defensive work and how high up the pitch a player recovers the ball.
-# - Pruned tree is slightly less accurate than the full one. Given the low difference,
+# - Pruned tree is slightly less accurate than the full one (84% vs 86%). Given the low difference,
 # and considering that it is less complex and easier to interpret, we keep the pruned one.
