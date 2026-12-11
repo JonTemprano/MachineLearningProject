@@ -651,7 +651,7 @@ adjustedRandIndex(km_mf$cluster[no_bundes_mf], km_mf_2l$cluster)
 adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster)
 
 # Most players keep their group without the Bundesliga (FW 87/88, MF 271/283, DF 234/235;
-# ARI 0.95, 0.84, 0.98), so the profiles do not depend on the leagues included.
+# ARI 0.93, 0.76, 0.74), so the profiles do not depend on the leagues included.
 
 
 
