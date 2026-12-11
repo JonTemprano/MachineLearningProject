@@ -396,7 +396,7 @@ print(tabla_posiciones)
 # DF and FW match their position almost perfectly; MF are split across the three profiles.
 
 #This shows, as seen in the previous plot, that while the FW and DF have a really determined role, the MF-s may have
-#much more diferent roles or styles.
+#much more different roles or styles.
 
 #cluster scatter plot
 cleaned_data$PC1 <- pca$x[, 1]
@@ -407,7 +407,7 @@ ggplot(cleaned_data, aes(x = PC1, y = PC2, color = cluster)) +
   stat_ellipse(level = 0.68, linetype = "dashed") + # draws an oval around each group
   scale_color_manual(
     values = c("1" = "#E41A1C", "2" = "#377EB8", "3" = "#4DAF4A"),
-    labels = c("1" = "Ofensive", "2" = "Equilibrated", "3" = "Defensive")) +
+    labels = c("1" = "Finishers", "2" = "Creators", "3" = "Defensive")) +
   labs(
     title = "Player profiles identified by K-Means (k = 3)",
     subtitle = "The algorithm groups players by playing style, not by position",
@@ -453,8 +453,8 @@ set.seed(123)
 fviz_nbclust(scaled_data_fw, kmeans, method = "silhouette", nstart = 25, k.max = 8)  # silhouette
 
 #Choose k looking at the elbow and silhouette plots. As with all players, the silhouette is highest
-#for k = 2 (0.22) and k = 3 comes second (0.12); the elbow is not sharp. We keep k = 2 because thats,
-#the number of clusters "suggested" by the silhouette method
+#for k = 2 (0.22) and k = 3 comes second (0.12); the elbow is not sharp. We keep k = 2 because it is 
+#the number of clusters suggested by the silhouette method.
 
 k_fw <- 2
 set.seed(123)
@@ -483,6 +483,10 @@ data.frame(player = player_names_fw, cluster = km_fw$cluster) %>%
   slice_head(n = 8)
 
 # hierarchical clustering with the same data and comparison with k-means
+
+# We use Ward linkage: at each step it joins the two groups that increase the within-cluster
+# sum of squares the least, which is what k-means minimises, so both methods have the same goal.
+
 dist_fw <- dist(scaled_data_fw, method = "euclidean")
 hc_fw <- hclust(dist_fw, method = "ward.D2")
 fviz_dend(hc_fw, k = 2, show_labels = FALSE, main = "Dendrogram - forwards") + theme(legend.position = "none")
@@ -490,10 +494,12 @@ hc_clusters_fw <- cutree(hc_fw, k = 2)
 table(kmeans = km_fw$cluster, hclust = hc_clusters_fw)
 mean(silhouette(km_fw$cluster, dist_fw)[, 3])
 mean(silhouette(hc_clusters_fw, dist_fw)[, 3])
+adjustedRandIndex(km_fw$cluster, hc_clusters_fw)
+# ARI k-means vs Ward = 0.62.
 
 #We can see that, cluster 2 = creative/wide forwards (Brahim Diaz, Griezmann) and 1 = box strikers (high xG, aerial duels),
-#Both methods give pretty much the same clusters, however Hierarchical Clustering tends to assigning more players into the
-#"creative" cluster, this may be given by the goals scored and similar variables.
+#Both methods give pretty much the same clusters, however Hierarchical Clustering tends to assign more players into the
+#"creative" cluster, this may be due to the goals scored and similar variables.
 
 ##### midfielders
 prepared_data_mf <- cleaned_data %>% 
@@ -523,7 +529,7 @@ k_mf <- 2
 set.seed(123)
 km_mf <- kmeans(scaled_data_mf, centers = k_mf, nstart = 25)
 table(km_mf$cluster)
-#This split its close to half and half which we find curious
+#This split is close to half and half which we find curious
 
 fviz_cluster(
   km_mf, data = scaled_data_mf,
@@ -531,7 +537,7 @@ fviz_cluster(
   repel = TRUE,
   show.clust.cent = TRUE
 )
-#We can see in the plot that the dimension 1 is making nearly entirely the split
+#We can see in the plot that dimension 1 makes almost the whole split
 
 prepared_data_mf %>%
   mutate(cluster = km_mf$cluster) %>%
@@ -553,9 +559,11 @@ hc_clusters_mf <- cutree(hc_mf, k = 2)
 table(kmeans = km_mf$cluster, hclust = hc_clusters_mf)
 mean(silhouette(km_mf$cluster, dist_mf)[, 3])
 mean(silhouette(hc_clusters_mf, dist_mf)[, 3])
+adjustedRandIndex(km_mf$cluster, hc_clusters_mf)
+# ARI k-means vs Ward = 0.71.
 
 #kmeans 1 -> hclust 2 = playmakers / holding midfielders, in this cluster we find a more conservative/ defensive profile
-#kmeans 2 -> hclustt 1 = ofensive midfielders or wingers in this clusters we find the ofensive ones
+#kmeans 2 -> hclust 1 = offensive midfielders or wingers in this clusters we find the offensive ones
 # Both methods agree on the attackers and playmakers
 
 ##### defenders
@@ -615,12 +623,14 @@ hc_clusters_df <- cutree(hc_df, k = 2)
 table(kmeans = km_df$cluster, hclust = hc_clusters_df)
 mean(silhouette(km_df$cluster, dist_df)[, 3])
 mean(silhouette(hc_clusters_df, dist_df)[, 3])
+adjustedRandIndex(km_df$cluster, hc_clusters_df)
+# ARI k-means vs Ward = 0.65.
 
-#kmeans 1 -> hclust 2 = classic centre-backs (most clearances 5.83, aerial duels 58.3%).
+#kmeans 1 -> hclust 2 = classic centre-backs (most clearances 5.43, aerial duels 58.3%).
 #kmeans 2 -> hclust 1 = full backs/ball-playing defenders, here we can find players with higher values on the offensive stats
 #(accurateFinalThirdPasses_p90 9.93, successfulDribbles_p90 0.67 and etc),
 
-#Both methods agree again in both of the groups but as with the previous positions there are some outliers.
+#Both methods agree again in both of the groups but as with the previous positions, a few players change group.
 
 
 
@@ -651,7 +661,7 @@ adjustedRandIndex(km_mf$cluster[no_bundes_mf], km_mf_2l$cluster)
 adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster)
 
 # Most players keep their group without the Bundesliga (FW 87/88, MF 271/283, DF 234/235;
-# ARI 0.93, 0.76, 0.74), so the profiles do not depend on the leagues included.
+# ARI 0.95, 0.84, 0.98), so the profiles do not depend on the leagues included.
 
 
 
@@ -705,12 +715,13 @@ confusionMatrix(pred_test, test_data$pos, mode="everything")
 mean(pred_train == train_data$pos)
 mean(pred_test == test_data$pos)
 mean(pred_test_full == test_data$pos)
+# Train 86.0% vs test 84.0%: very small difference, so the pruned tree is not overfitted.
 
 #variable importance while branching tree
 round(tree_pruned$variable.importance, 1)
 
 #Results:
-# - Overall accuracy of 85.21% 
+# - Overall accuracy of 84.05% on the test set (86.0% on train)
 # - F1 is similar for the three positions (DF 0.87, FW 0.79, MF 0.83), so the class imbalance
 # does not hide a bad performance on forwards.
 # - DF and FW are confused only once, probably because of a really offensive left or right back. 
