@@ -26,14 +26,13 @@ In football, players are usually classified as defenders, midfielders or forward
 
 We worked on two questions:
 
-1. **What playing profiles can we find in the data, and are they similar to the positions?** For this part, we apply unsupervised learning techniques. First, we apply Principal Component Analysis (PCA) to eliminate redundancy across `r `length(performance_vars)` performance variables in order to understand the dimensions of the game, and project the players into a space with fewer dimensions. Then, we apply and compare two clustering algorithms:
+1. **What playing profiles can we find in the data, and are they similar to the positions?** For this part, we apply unsupervised learning techniques. First, we apply Principal Component Analysis (PCA) to eliminate redundancy across `r length(performance_vars)` performance variables in order to understand the dimensions of the game, and project the players into a space with fewer dimensions. Then, we apply and compare two clustering algorithms:
    - **K-means**: we choose the number of clusters and each player is assigned to the closest centroid.
    - **Hierarchical clustering**: players are joined step by step to inspect the dendrogram structure and cross-validate the stability of the clusters found by K-means.
 
    If both methods find the same group, we can trust that profile more than one that only appears with one method.
-   
-2. **Can we predict the position of a player using only his statistics?** Here we use supervised learning, with a classification tree (CART) that we evaluate on a test set.
 
+2. **Can we predict the position of a player using only his statistics?** Here we use supervised learning, with a classification tree (CART) that we evaluate on a test set.
 
 We chose football because it is a sport we are genuinely interested in and already understand well from a tactical perspective. Having this prior knowledge about it makes it a suitable context for our project, as it helps us interpret the statistical results more effectively and evaluate whether the patterns found by the algorithms actually make sense on the pitch.
 
@@ -41,7 +40,7 @@ We chose football because it is a sport we are genuinely interested in and alrea
 
 ## Dataset
 
-The data comes from the file `data.csv`, which we obtained from the `top5-football-dataset` GitHub repository (`https://github.com/m-mahadi/top5-football-dataset`, specifically from `data/master/player_seasons.csv`). Before starting the analysis in our script, we filtered the original dataset to keep only the 2025/26 season. 
+The data comes from the file `data.csv`, which we obtained from the `top5-football-dataset` GitHub repository (`https://github.com/m-mahadi/top5-football-dataset`, specifically from `data/master/player_seasons.csv`). Before starting the analysis in our script, we filtered the original dataset to keep only the 2025/26 season.
 
 The dataset combines real match statistics from three sources: FBref, SofaScore, and Understat. From the top five European leagues available, we focused on three (Premier League, LaLiga, and Bundesliga) which gives us enough variety and sample size while keeping the dataset manageable. We excluded goalkeepers, as their metrics are not comparable to those of outfield players, and removed all FIFA video game ratings to ensure our models rely strictly on real match performance.
 
@@ -49,14 +48,11 @@ The dataset combines real match statistics from three sources: FBref, SofaScore,
 
 To prepare the data for modeling, we applied the following cleaning steps:
 
-- **Per-90 standardization** Cumulative stats such as goals or clearances favor players with more playing time. To compare players, we divided them by the minutes played and multiplied by 90. Each source is divided by its own minute count, because FBref, SofaScore and Understat do not always have the same minutes for a player.
+- **Per-90 standardization:** Cumulative stats such as goals or clearances favor players with more playing time. To compare players, we divided them by the minutes played and multiplied by 90. Each source is divided by its own minute count, because FBref, SofaScore and Understat do not always have the same minutes for a player.
 - **Players with multiple clubs:** Players who transferred mid-season appeared in separate rows for each club. We consolidated them into a single row per player by computing a weighted average based on the minutes played at each team.
 - **Minimum playing time (900 minutes):** After merging clubs, we filtered out players with fewer than 900 minutes to prevent extreme per-90 outliers caused by small sample sizes.
 - **SofaScore minute consistency:** For a few players, the minutes recorded in SofaScore differed substantially from FBref, making their SofaScore metrics unreliable. We removed any observation where the ratio between both minute counts fell outside the 0.8–1.2 range.
 - **Duplicated names:** Two different players named Nicolás González shared identical statistics due to name-based matching in the source data. Since we could not reliably assign the stats to the right player, we removed both.
-
-
-
 
 ```{r}
 knitr::kable(format = "latex", booktabs = TRUE, data.frame(Step = c("Initial player-club rows", "After merging clubs",
@@ -70,7 +66,7 @@ After these steps, we end up with `r nrow(cleaned_data)` outfield players (`r su
 
 ## Missing values and scaling
 
-Although no player was missing more than 7 of the 35 variables, a few incomplete records remained. For the unsupervised analysis (PCA and clustering), we imputed these missing values using the mean of each player's position, as assigning a striker's average xG to another striker is much more realistic than using the global average across all positions. However, we kept an un-imputed copy of the dataset for the classification tree to avoid data leakage, letting rpart handle the missing values natively. 
+Although no player was missing more than 7 of the 35 variables, a few incomplete records remained. For the unsupervised analysis (PCA and clustering), we imputed these missing values using the mean of each player's position, as assigning a striker's average xG to another striker is much more realistic than using the global average across all positions. However, we kept an un-imputed copy of the dataset for the classification tree to avoid data leakage, letting rpart handle the missing values natively.
 
 Since the performance metrics operate on very different scales (for example, pass accuracy goes up to 100 while xG per 90 is always below 1), we standardized all numeric predictors before applying PCA and clustering. No categorical encoding was necessary: every input feature is numeric, and the player's position (`pos`) is only used afterwards to evaluate the clusters or as a target factor in the classification tree.
 
@@ -96,12 +92,12 @@ grid.arrange(p1, p2, ncol = 2)
 
 ## PCA
 
-Our first PCA included all `r length(performance_vars)` performance variables, requiring around 11 components to reach 80% of the cumulative variance. This happens because many variables capture overlapping aspects. Therefore, to make the dimensionality reduction cleaner, we filtered out variables in two steps: 
+Our first PCA included all `r length(performance_vars)` performance variables, requiring around 11 components to reach 80% of the cumulative variance. This happens because many variables capture overlapping aspects. Therefore, to make the dimensionality reduction cleaner, we filtered out variables in two steps:
 
 - First, we looked for pairs of variables with a correlation higher than 0.8 and kept only one of each pair. For example, `shots_p90` and `np_xg_p90` had a correlation of 0.88, so we retained only `np_xg_p90`. This step removed `r length(redundant_vars)` variables: `shots_p90`, `gls_p90`, `bigChancesMissed_p90`, `key_passes_p90`, `bigChancesCreated_p90`, `accurateOppositionHalfPasses_p90`, and `totalDuelsWonPercentage`.
-- Next, we removed metrics that showed weak linear correlation with every other variable in the dataset. Since PCA relies on shared variance to summarize features, these isolated variables add extra dimensions without contributing to broader patterns. This removed `r length(isolated_vars)` percentage-based metrics: `accurateLongBallsPercentage`, `accurateCrossesPercentage`, `successfulDribblesPercentage`, and `tacklesWonPercentage`.
+- Next, we removed metrics whose highest correlation with any other variable was below 0.45. Since PCA relies on shared variance to summarize features, these isolated variables add extra dimensions without contributing to broader patterns. This removed `r length(isolated_vars)` more variables: `accurateLongBallsPercentage`, `accurateCrossesPercentage`, `successfulDribblesPercentage`, `tacklesWonPercentage` and `fouls_p90`.
 
-After this filtering, we retained `r length(pca_vars)` variables. Running PCA with this new set allows us to explain `r round(cumsum(var_explained)[n_pcs] * 100)`% of the total variance using `r n_pcs` principal components. These `r n_pcs` components are the ones we use for our clustering models.
+After this filtering, we retained `r length(pca_vars)` variables. Running PCA with this new set allows us to explain `r round(cumsum(var_explained)[n_pcs] * 100)`% of the total variance using `r n_pcs` principal components. These `r n_pcs` components are the ones we use for our global clustering model.
 
 ```{r}
 #| fig-height: 3
@@ -118,14 +114,14 @@ fviz_pca_var(pca, select.var = list(contrib = 12), repel = TRUE, title = "",
              labelsize = 3, col.var = "steelblue")
 ```
 
-Looking at the loadings, the first two components have a clear interpretation PC1 (`r round(var_explained[1] * 100, 1)`%) separates defensive actions (clearances, interceptions, aerial duels) from attacking ones (npxG, xA, possession won in the attacking third). PC2 (`r round(var_explained[2] * 100, 1)`%) separates players heavily involved in the build-up (touches, final-third passes, ball recoveries) from players that mainly finish chances and participate less in circulation.
+Looking at the loadings, the first two components have a clear interpretation. PC1 (`r round(var_explained[1] * 100, 1)`%) separates defensive actions (clearances, interceptions, aerial duels) from attacking ones (npxG, xA, possession won in the attacking third). PC2 (`r round(var_explained[2] * 100, 1)`%) separates players heavily involved in the build-up (touches, final-third passes, ball recoveries) from players that mainly finish chances and participate less in circulation.
 
 ## Global clustering (all players)
 
-We applied K-means clustering to the `r n_pcs` principal components that we retained, using `nstart = 25` (the algorithm runs 25 random initializations, keeping the best result) and `set.seed(123)`for reproducibility. To select the optimal number of clusters ($k$), we used two methods:
+We applied K-means clustering to the `r n_pcs` principal components that we retained, using `nstart = 25` (the algorithm runs 25 random initializations, keeping the best result) and `set.seed(123)` for reproducibility. To select the optimal number of clusters ($k$), we used two methods:
 
 - **Elbow method (WSS)**, which shows the total within-cluster sum of squares for each $k$. The idea is to choose the point where adding more clusters stops yielding substantial variance reduction.
-- **Average silhouette width**, Measures how similar each player is to their own cluster compared to the nearest neighboring cluster. It ranges from -1 to 1, and a higher value means the clusters are better separated.
+- **Average silhouette width**, which measures how similar each player is to their own cluster compared to the nearest neighboring cluster. It ranges from -1 to 1, and a higher value means the clusters are better separated.
 
 ```{r}
 #| fig-height: 3
@@ -138,25 +134,17 @@ s <- fviz_nbclust(datos_kmeans, kmeans, method = "silhouette", nstart = 25, k.ma
 grid.arrange(e, s, ncol = 2)
 ```
 
-The elbow plot decreases smoothly without a clear elbow. As for the silhouette score, the best value is at k = 2 (0.27), followed by k = 3 (0.25). With only 2 clusters the result is basically defensive vs attacking players, which we already saw in PC1, so we chose k = 3 because it uncovers more interesting roles. Notably, all silhouette values are quite low (less than 0.3), understanding that playstyles form a spectrum rather than rigidly separated groups.
-
-## Hierarchical clustering
-
-To compare it with k-means in a fair way, we used the same `r n_pcs` components and Euclidean distance. First we tried the linkages from class (single, complete and average), cutting the tree in 3 groups. The sizes of the groups were:
-
-- Single: `r paste(sort(table(cutree(hclust(distance_matrix, method = "single"), k = 3)), decreasing = TRUE), collapse = " / ")`
-- Complete: `r paste(sort(table(cutree(hclust(distance_matrix, method = "complete"), k = 3)), decreasing = TRUE), collapse = " / ")`
-- Average: `r paste(sort(table(cutree(hclust(distance_matrix, method = "average"), k = 3)), decreasing = TRUE), collapse = " / ")`
-
-With all three linkages, almost all the players end up in the same group and the other groups only have a few players that are very different from the rest (outliers). With single linkage this happens because players get joined one after another in a chain. Complete and average linkage are a bit better, but they still separate the outliers instead of real profiles. These results were not useful for us and could not be compared with k-means.
-
-Because of this, we decided to use **Ward linkage**. The algorithm is the same, but at each step it joins the two groups that increase the within-cluster sum of squares the least. This is the same thing k-means tries to minimise, so both methods have the same goal, and the differences come from the way they build the groups. With Ward we get groups of `r paste(sort(table(hc_clusters), decreasing = TRUE), collapse = " / ")` players.
-
-To compare k-means and Ward we used a cross-table of both clusterings, the average silhouette of each method and the **Adjusted Rand Index (ARI)**. The ARI tells us how similar two clusterings are: it is 1 if they are the same and around 0 if the agreement is just by chance.
+The elbow plot decreases smoothly without a clear elbow. As for the silhouette score, the best value is at k = 2 (0.27), followed by k = 3 (0.25). With only 2 clusters the result is basically defensive vs attacking players, which we already saw in PC1, so we chose k = 3 because it uncovers more interesting roles. Notably, all silhouette values are quite low (less than 0.3), which tells us that playstyles form a spectrum rather than rigidly separated groups.
 
 ## Clustering by position
 
-As PC1 mainly separates the positions, we also did the clustering separately for defenders, midfielders and forwards, to find different profiles inside each position. We used the same `r length(pca_vars)` variables (standardized again inside each position) and followed the same steps as before: elbow and silhouette, k-means with k = 3, Ward and the comparison between them.
+As PC1 mainly separates the positions, we also did the clustering separately for defenders, midfielders and forwards, to find different profiles inside each position. We used the same `r length(pca_vars)` variables, standardized again inside each position, and followed the same steps as before: elbow and silhouette to choose $k$, and then k-means. In the three positions the silhouette was highest for k = 2 (`r round(mean(silhouette(km_fw$cluster, dist_fw)[, 3]), 2)` for forwards, `r round(mean(silhouette(km_mf$cluster, dist_mf)[, 3]), 2)` for midfielders and `r round(mean(silhouette(km_df$cluster, dist_df)[, 3]), 2)` for defenders), although for midfielders k = 3 was quite close, which again shows that they are the most flexible players. So inside each position we kept two profiles.
+
+## Hierarchical clustering
+
+Inside each position we compared k-means with hierarchical clustering, using the same standardized data, Euclidean distance and the same number of groups. We used **Ward linkage**: at each step it joins the two groups that increase the within-cluster sum of squares the least. This is the same thing k-means tries to minimise, so both methods have the same goal, and the differences come from the way they build the groups (k-means moves players between groups until nothing improves, while Ward joins groups step by step and never undoes a join).
+
+To compare k-means and Ward we used a cross-table of both clusterings, the average silhouette of each method and the **Adjusted Rand Index (ARI)**. The ARI tells us how similar two clusterings are: it is 1 if they are the same and around 0 if the agreement is just by chance.
 
 At the beginning we were not sure about using three leagues or only two, so we also repeated the k-means of each position only with Premier League and LaLiga players, to check if the players stay in the same clusters.
 
@@ -164,8 +152,8 @@ At the beginning we were not sure about using three leagues or only two, so we a
 
 For the classification part we trained a classification tree (CART, with the `rpart` package) using the same `r length(pca_vars)` variables. There are two things we had to be careful with:
 
-- We split the data into 70% train and 30% test. The split is stratified, so both sets have the same proportion of defenders, midfielders and forwards.
-- In the clustering part we filled missing values with the mean of each position. If we did the same here, we would be using the position (the thing we want to predict) to build the predictors, which is data leakage. So for the tree we started again from the data with missing values and filled them with the median of the training set only.
+- We split the data into 70% train and 30% test with `createDataPartition` from the `caret` package. The split is stratified, so both sets have the same proportion of defenders, midfielders and forwards.
+- In the clustering part we filled missing values with the mean of each position. If we did the same here, we would be using the position (the thing we want to predict) to build the predictors, which is data leakage. So for the tree we started again from the data with missing values and let `rpart` handle them with surrogate splits: when a value is missing, the tree uses another variable that splits the players in a similar way.
 
 First we built a full tree with `cp = 0`, and then we chose the complexity parameter `cp` with 10-fold cross-validation. We took the `cp` with the lowest cross-validation error (`r round(cp_opt, 4)`) and used it to prune the tree.
 
@@ -176,13 +164,25 @@ First we built a full tree with `cp = 0`, and then we chose the complexity param
 plotcp(tree_full)
 ```
 
-To know if the tree is actually good, we compare it with a baseline that always predicts the most common position (midfielder). This baseline gets `r round(baseline * 100, 1)`% accuracy on the test set. Since there are fewer forwards than midfielders, we also look at balanced accuracy and at precision, recall and F1 for each position.
+```{r}
+#| include: false
+baseline <- max(prop.table(table(test_data$pos)))
+acc_train <- mean(pred_train == train_data$pos)
+acc_test <- mean(pred_test == test_data$pos)
+acc_full <- mean(pred_test_full == test_data$pos)
+cm <- confusionMatrix(pred_test, test_data$pos, mode = "everything")
+pct <- function(x) format(round(100 * x, 1), nsmall = 1)   # 0.8405 -> "84.0"
+f1_tab <- round(cm$byClass[, c("Precision", "Recall", "F1")], 2)
+rownames(f1_tab) <- sub("Class: ", "", rownames(f1_tab))
+```
+
+To know if the tree is actually good, we compare it with a baseline that always predicts the most common position (midfielder). This baseline gets `r pct(baseline)`% accuracy on the test set. Since there are fewer forwards than midfielders, we also look at precision, recall and F1 for each position.
 
 # Results and evaluation
 
 ## Clusters with all the players
 
-Table 2 shows the k-means clusters against the positions, and Table 3 the averages of some variables in each cluster. Looking at these averages we gave a name to each cluster:
+The next two tables show the k-means clusters against the positions and the averages of some variables in each cluster. Looking at these averages we gave a name to each cluster:
 
 - **Finishers**: most of the forwards and some attacking midfielders. They have the highest npxG but the lowest number of touches.
 - **Creators**: mostly midfielders. They have the highest xA, final-third passes and dribbles.
@@ -230,39 +230,24 @@ ggplot(cleaned_data, aes(x = PC1, y = PC2, color = cluster_names[as.character(km
 
 Defenders and forwards are very close to their position: `r tabla_posiciones["DF", 3]` of the `r sum(cleaned_data$pos == "DF")` defenders are in the defensive cluster, and `r tabla_posiciones["FW", 1]` of the `r sum(cleaned_data$pos == "FW")` forwards are in the finishers cluster. Midfielders appear in the three clusters, so being a midfielder does not say much about how a player plays.
 
-## K-means vs hierarchical clustering
-
-```{r}
-knitr::kable(format = "latex", booktabs = TRUE, table(`k-means` = cluster_names[as.character(km$cluster)], `Ward` = hc_clusters),
-             caption = "K-means clusters (rows) against Ward clusters (columns)")
-```
-
-The defensive cluster is almost the same with both methods, and most of the finishers are also together. The main difference is the creators cluster, which Ward divides into its three groups, so it seems to be the least clear profile. The ARI between both methods is `r round(adjustedRandIndex(km$cluster, hc_clusters), 2)`, so they agree in part but not completely. The average silhouette is practically the same (`r round(mean(silhouette(km$cluster, distance_matrix)[, 3]), 2)` for k-means and `r round(mean(silhouette(hc_clusters, distance_matrix)[, 3]), 2)` for Ward), so we cannot say that one method separates the players better than the other.
-
-```{r}
-#| fig-height: 3
-#| fig-cap: "Ward dendrogram cut into 3 groups"
-fviz_dend(hc_ward, k = 3, show_labels = FALSE, main = "") + theme(legend.position = "none")
-```
-
 ## Profiles inside each position
 
 ```{r}
-fw_names <- c("Creative forwards", "Box strikers", "Hybrid forwards")
-mf_names <- c("Attacking midfielders", "Playmakers", "Defensive midfielders")
-df_names <- c("Ball-playing defenders", "Full-backs", "Centre-backs")
+fw_names <- c("Box strikers", "Creative forwards")
+mf_names <- c("Holding midfielders", "Attacking midfielders")
+df_names <- c("Centre-backs", "Full-backs")
 
 knitr::kable(format = "latex", booktabs = TRUE, rbind(profile_table(prepared_data_fw, fw_names[km_fw$cluster]),
                    profile_table(prepared_data_mf, mf_names[km_mf$cluster]),
                    profile_table(prepared_data_df, df_names[km_df$cluster])),
-             caption = "K-means profiles inside each position (k = 3)")
+             caption = "K-means profiles inside each position (k = 2)")
 ```
 
-We named the clusters of each position by looking at their averages (Table 5) and at some of the players in each one:
+We named the clusters of each position by looking at their averages (table above) and at some of the players in each one:
 
-- **Forwards.** Box strikers have the highest npxG and win more aerial duels, but they touch the ball very little. Creative forwards (for example Saka, Griezmann or Martinelli) have more xA, dribbles and final-third passes. Hybrid forwards are somewhere in between.
-- **Midfielders.** Defensive midfielders make more tackles and clearances. Playmakers have many more touches and final-third passes than the rest. Attacking midfielders have a similar npxG and number of dribbles to the playmakers, but they touch the ball much less and do less defensive work.
-- **Defenders.** Centre-backs make the most clearances and win the most aerial duels. Full-backs make more tackles, but they also get dribbled past more. Ball-playing defenders (like Upamecano, Balde or Robertson) touch the ball a lot and pass more into the final third.
+- **Forwards.** Box strikers (`r sum(km_fw$cluster == 1)` players) have the highest npxG and win more aerial duels, but they touch the ball very little. Creative forwards (`r sum(km_fw$cluster == 2)` players, for example Griezmann, Brahim Díaz or Anthony Gordon) have more than double the xA, dribbles and final-third passes.
+- **Midfielders.** Holding midfielders (`r sum(km_mf$cluster == 1)` players, like Wharton, Pavlovic or Aleix García) make more tackles, interceptions and clearances, win more aerial duels and have more touches. Attacking midfielders (`r sum(km_mf$cluster == 2)` players, like Moleiro, Garnacho or Iwobi) have higher npxG and xA and dribble much more.
+- **Defenders.** Centre-backs (`r sum(km_df$cluster == 1)` players) make the most clearances and win the most aerial duels. Full-backs (`r sum(km_df$cluster == 2)` players, like Balde, Truffert or Pedrosa) make more tackles, dribble more and pass more into the final third, but they also get dribbled past more.
 
 ```{r}
 comparison <- data.frame(
@@ -276,11 +261,25 @@ comparison <- data.frame(
   `ARI k-means vs Ward` = c(adjustedRandIndex(km_fw$cluster, hc_clusters_fw),
                             adjustedRandIndex(km_mf$cluster, hc_clusters_mf),
                             adjustedRandIndex(km_df$cluster, hc_clusters_df)),
+  `Same group (%)` = 100 * c(sum(apply(table(km_fw$cluster, hc_clusters_fw), 1, max)) / length(km_fw$cluster),
+                             sum(apply(table(km_mf$cluster, hc_clusters_mf), 1, max)) / length(km_mf$cluster),
+                             sum(apply(table(km_df$cluster, hc_clusters_df), 1, max)) / length(km_df$cluster)),
   check.names = FALSE)
 knitr::kable(format = "latex", booktabs = TRUE, comparison, digits = 2, caption = "Comparison of k-means and Ward inside each position")
 ```
 
-Inside each position the silhouettes are even lower than before (from 0.12 to 0.17). This makes sense, because players of the same position are already quite similar. Both methods agree more on the clearest profiles (box strikers, defensive midfielders and centre-backs) and less on the profiles that are between the other two (hybrid forwards, playmakers and ball-playing defenders).
+Both methods find practically the same two profiles in every position: around 90% of the players are in the same group with k-means and with Ward, and the ARI goes from `r round(min(comparison[["ARI k-means vs Ward"]]), 2)` to `r round(max(comparison[["ARI k-means vs Ward"]]), 2)`. K-means has a slightly higher silhouette in the three positions, which makes sense because it keeps moving players between groups until they are as compact as possible, while Ward cannot undo a join. The players that change group are the ones in between the two profiles; for example, with forwards Ward puts some more players in the creative group. The silhouettes are low (below 0.25), so even inside a position the two profiles overlap.
+
+```{r}
+#| fig-height: 3
+#| fig-width: 7
+#| fig-cap: "Ward dendrograms cut into 2 groups: forwards, midfielders and defenders"
+grid.arrange(
+  fviz_dend(hc_fw, k = 2, show_labels = FALSE, main = "Forwards") + theme(legend.position = "none"),
+  fviz_dend(hc_mf, k = 2, show_labels = FALSE, main = "Midfielders") + theme(legend.position = "none"),
+  fviz_dend(hc_df, k = 2, show_labels = FALSE, main = "Defenders") + theme(legend.position = "none"),
+  ncol = 3)
+```
 
 ## Without the Bundesliga
 
@@ -300,49 +299,55 @@ knitr::kable(format = "latex", booktabs = TRUE, data.frame(
   caption = "Players that keep their k-means group when the Bundesliga is removed")
 ```
 
-When we remove the Bundesliga, most players stay in the same cluster. For forwards the ARI is `r round(adjustedRandIndex(km_fw$cluster[no_bundes_fw], km_fw_2l$cluster), 2)`, and for midfielders and defenders it is lower but still high. So the profiles do not really depend on the leagues we use, and we decided to keep the three leagues because we have more players.
+When we remove the Bundesliga, almost all players stay in the same cluster. The ARI is `r round(adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster), 2)` for defenders and `r round(adjustedRandIndex(km_fw$cluster[no_bundes_fw], km_fw_2l$cluster), 2)` for forwards, and a bit lower for midfielders (`r round(adjustedRandIndex(km_mf$cluster[no_bundes_mf], km_mf_2l$cluster), 2)`), which again are the most mixed position. So the profiles do not really depend on the leagues we use, and we decided to keep the three leagues because we have more players.
 
 ## Classification tree
 
 ```{r}
-knitr::kable(format = "latex", booktabs = TRUE, round(rbind(Baseline = c(accuracy = baseline, balanced_accuracy = 1/3),
-                         `Full tree` = res_full,
-                         `Pruned tree` = res_pruned), 3),
-             col.names = c("Accuracy", "Balanced accuracy"),
-             caption = "Results on the test set")
+knitr::kable(format = "latex", booktabs = TRUE,
+             data.frame(Model = c("Baseline (always MF)", "Pruned tree", "Pruned tree", "Full tree"),
+                        Set = c("Test", "Train", "Test", "Test"),
+                        Accuracy = round(c(baseline, acc_train, acc_test, acc_full), 3)),
+             caption = "Accuracy of the classification tree")
 ```
 
-The pruned tree has an accuracy of `r round(res_pruned["accuracy"] * 100, 1)`% on the test set, much better than the `r round(baseline * 100, 1)`% of the baseline. The full tree gets `r round(res_full["accuracy"] * 100, 1)`%, a bit more, but it needs more splits. We think the pruned tree is better because it is simpler and the difference is very small.
+The pruned tree has an accuracy of `r pct(acc_test)`% on the test set, much better than the `r pct(baseline)`% of the baseline. On the train set it gets `r pct(acc_train)`%, very close to the test result, so the tree is not overfitted. The full tree gets `r pct(acc_full)`% on the test set, a bit more, but it needs more splits. We think the pruned tree is better because it is simpler and easier to interpret, and the difference is small.
 
 ```{r}
-knitr::kable(format = "latex", booktabs = TRUE, table(Real = test_real, Predicted = pred),
+knitr::kable(format = "latex", booktabs = TRUE, table(Real = test_data$pos, Predicted = pred_test),
              caption = "Confusion matrix of the pruned tree (test set)")
 ```
 
-In the confusion matrix we can see that the tree never confuses a defender with a forward. All the mistakes have a midfielder involved, which fits with what we saw in the clustering. The F1-score is similar for the three positions (between 0.83 and 0.86), so the tree also works well for forwards even though they are the smallest group.
+```{r}
+knitr::kable(format = "latex", booktabs = TRUE,
+             f1_tab,
+             caption = "Precision, recall and F1 for each position (test set)")
+```
+
+In the confusion matrix we can see that the tree almost never confuses a defender with a forward (only once). Almost all the mistakes have a midfielder involved, which fits with what we saw in the clustering. The F1-score is similar for the three positions (between `r round(min(cm$byClass[, "F1"]), 2)` and `r round(max(cm$byClass[, "F1"]), 2)`), so the tree also works reasonably well for forwards even though they are the smallest group.
 
 ```{r}
 #| fig-height: 4.5
 #| fig-width: 7.5
 #| fig-cap: "Pruned classification tree"
-plot(arbol, uniform = TRUE, margin = 0.15); text(arbol, cex = 0.7)
+rpart.plot(tree_pruned)
 ```
 
-The most important variables for the tree are clearances, possession won in the attacking third and ball recoveries. So, to know the position of a player, the most useful information is how much defensive work he does and in which part of the pitch he wins the ball.
+The pruned tree is very simple: it only needs two splits. Players with 2.45 or more clearances per 90 are classified as defenders; of the rest, the ones with fewer than 3.1 ball recoveries per 90 are classified as forwards, and the others as midfielders. The most important variables for the tree are clearances, possession won in the attacking third and ball recoveries. So, to know the position of a player, the most useful information is how much defensive work he does and in which part of the pitch he wins the ball.
 
 # Conclusions
 
-Our results show that the traditional positions are only partly reflected in the statistics. Defenders and forwards are quite well defined: in the clustering almost all of them are in their own cluster, and the tree never confuses them. Midfielders are the problem. They are spread across the three clusters and they are involved in all the mistakes of the tree, so some midfielders play more like defenders and others more like forwards.
+Our results show that the traditional positions are only partly reflected in the statistics. Defenders and forwards are quite well defined: in the clustering almost all of them are in their own cluster, and the tree only confuses them once. Midfielders are the problem. They are spread across the three clusters and they are involved in almost all the mistakes of the tree, so some midfielders play more like defenders and others more like forwards.
 
-When we look inside each position, the clusters make sense from a football point of view: box strikers and creative forwards, defensive midfielders and playmakers, centre-backs, full-backs and ball-playing defenders. The clearest profiles appear with both k-means and Ward, and they do not change much without the Bundesliga. The "in between" profiles are less stable and change depending on the method.
+When we look inside each position, the clusters make sense from a football point of view: box strikers and creative forwards, holding and attacking midfielders, centre-backs and full-backs. These profiles appear with both k-means and Ward (around 90% of the players in the same group), and they hardly change without the Bundesliga.
 
-About the classification, with a small pruned tree we predict the position correctly `r round(res_pruned["accuracy"] * 100, 1)`% of the time, compared to `r round(baseline * 100, 1)`% for the baseline. With a few defensive variables it is already possible to separate most positions.
+About the classification, with a small pruned tree we predict the position correctly `r pct(acc_test)`% of the time, compared to `r pct(baseline)`% for the baseline. With a few defensive variables it is already possible to separate most positions.
 
 Our work also has some limitations:
 
 - The silhouette values are low (below 0.3), so the clusters overlap a lot. We think the playing styles are more like a continuum than separate groups.
-- We chose k = 3 partly because it was easier to interpret, even though k = 2 had a slightly higher silhouette.
-- We had to use Ward linkage because the linkages seen in class gave groups with only a few outliers. Another option would have been to remove the outliers first and then use complete linkage.
+- With all players we chose k = 3 partly because it was easier to interpret, even though k = 2 had a slightly higher silhouette. Inside each position we kept k = 2, so more specific roles (for example ball-playing defenders or wingers) are mixed inside bigger groups.
+- We only used Ward linkage for the hierarchical clustering, because it has the same objective as k-means. Other linkages could give different groups.
 - We only have one season and three leagues, and the data comes from different sources that sometimes do not match (as with the SofaScore minutes). Also, each player has only one position, but in reality many players play in more than one.
 
 For future work, it could be interesting to use more seasons to see if players keep the same profile over the years, to add data about where on the pitch players touch the ball, and to try other classification models like random forests to compare them with the tree.
