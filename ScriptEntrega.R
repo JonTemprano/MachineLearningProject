@@ -430,10 +430,18 @@ cleaned_data %>%
 # Same data as k-means (the 8 PCs) and Euclidean distance, so that the comparison is fair.
 distance_matrix <- dist(datos_kmeans, method = "euclidean")
 
-# First we try the three linkages seen in class (single, complete and average)
-table(cutree(hclust(distance_matrix, method = "single"), k = 3))    # 857 - 1 - 1
-table(cutree(hclust(distance_matrix, method = "complete"), k = 3))  # 758 - 79 - 22
-table(cutree(hclust(distance_matrix, method = "average"), k = 3))   # 844 - 13 - 2
+#Now that the distance matrix is computed, we want to make the actual clustering with the three types of linkage
+
+hc_single <- hclust(distance_matrix, method = "single")
+hc_complete <- hclust(distance_matrix, method = "complete")
+hc_average <- hclust(distance_matrix, method = "average")
+
+#Once computed the clustering we start looking what we got
+table(cutree(hc_single, k = 3))    # 857 - 1 - 1
+table(cutree(hc_complete, k = 3))  # 758 - 79 - 22
+table(cutree(hc_average, k = 3))   # 844 - 13 - 2
+
+#676767 texto hau locura bat dek
 # All of them give one huge group and very small ones (1-2 outlier players):
 #  - single linkage uses the distance between the two CLOSEST players of each group, so groups
 #    grow by "chaining" one player after another and almost everybody ends in the same cluster.
@@ -474,5 +482,210 @@ adjustedRandIndex(hc_clusters, cleaned_data$pos)    # hclust clusters vs positio
 # but hclust splits the "creators" cluster (91/91/60): it is the least defined profile.
 table(cleaned_data$pos, hc_clusters)  # hclust clusters vs positions
 
+table(cleaned_data$pos, cleaned_data$cluster)#k-means clusters vs positions
+
+#### CLUSTERING BY POSITION
+
+#Once taken the overview, we ended up with some player profiles, so now, we are going
+#to dig into these profiles by determining each positions different profiles and how many of each are there.
+
+##### forwards
+
+prepared_data_fw <- cleaned_data %>% 
+  filter(str_detect(pos, "^FW")) %>%
+  select(all_of(pca_vars)) %>%
+  as.data.frame()
+
+
+player_names_fw <- cleaned_data %>%
+  filter(str_detect(pos, "^FW")) %>%
+  pull(player)
+
+rownames(prepared_data_fw) = make.unique(player_names_fw)
+#so that names appear next to every point instead of row IDs in the plots.
+
+#First of all, as before, we scale the data
+scaled_data_fw <- scale(prepared_data_fw)
+
+set.seed(123)
+fviz_nbclust(scaled_data_fw, kmeans, method = "wss", nstart = 25, k.max = 8)         # elbow
+set.seed(123)
+fviz_nbclust(scaled_data_fw, kmeans, method = "silhouette", nstart = 25, k.max = 8)  # silhouette
+
+#Choose k looking at the elbow and silhouette plots. As with all players, the silhouette is highest
+#for k = 2 (0.22) and k = 3 comes second (0.12); the elbow is not sharp. We keep k = 2 because thats,
+#the number of clusters "suggested" by the silhouette method
+
+k_fw <- 2
+set.seed(123)
+km_fw <- kmeans(scaled_data_fw, centers = k_fw, nstart = 25)
+table(km_fw$cluster)
+
+#Visualization of the two FW profiles
+fviz_cluster(
+  km_fw,
+  data = scaled_data_fw,
+  geom = c("point"),
+  repel = TRUE,
+  show.clust.cent = TRUE
+)
+
+prepared_data_fw %>%
+  mutate(cluster = km_fw$cluster) %>%
+  group_by(cluster) %>%
+  summarise(across(everything(), mean)) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  print(width = Inf) #AVG. of each variable for each cluster, to see what defines each profile. 
+
+# a few players of each cluster, to give a name to each profile
+data.frame(player = player_names_fw, cluster = km_fw$cluster) %>%
+  group_by(cluster) %>%
+  slice_head(n = 8)
+
+# hierarchical clustering with the same data and comparison with k-means
+dist_fw <- dist(scaled_data_fw, method = "euclidean")
+hc_fw <- hclust(dist_fw, method = "ward.D2")
+fviz_dend(hc_fw, k = 2, show_labels = FALSE, main = "Dendrogram - forwards") + theme(legend.position = "none")
+hc_clusters_fw <- cutree(hc_fw, k = 2)
+table(kmeans = km_fw$cluster, hclust = hc_clusters_fw)
+mean(silhouette(km_fw$cluster, dist_fw)[, 3])
+mean(silhouette(hc_clusters_fw, dist_fw)[, 3])
+#676767 adjustRandIndex zerdeken jakin gabe segitzeit
+adjustedRandIndex(km_fw$cluster, hc_clusters_fw)
+
+#We can see that, k-means 1 = creative/wide forwards (Brahum Diaz, Griezmann) and 2 = box strikers (high xG, aerial duels),
+#Both methods give pretty much the same clusters, however Hierarchical Clustering tends to assigning more players into the
+#"creative" cluster, this may be given by the goals scored and similar variables.
+
+##### midfielders
+prepared_data_mf <- cleaned_data %>% 
+  filter(str_detect(pos, "^MF")) %>%
+  select(all_of(pca_vars)) %>%
+  as.data.frame()
+
+
+player_names_mf <- cleaned_data %>%
+  filter(str_detect(pos, "^MF")) %>%
+  pull(player)
+
+rownames(prepared_data_mf) = make.unique(player_names_mf)
+#so that names appear next to every point instead of row IDs.
+
+scaled_data_mf <- scale(prepared_data_mf)
+
+set.seed(123)
+fviz_nbclust(scaled_data_mf, kmeans, method = "wss", nstart = 25, k.max = 8)         # elbow
+set.seed(123)
+fviz_nbclust(scaled_data_mf, kmeans, method = "silhouette", nstart = 25, iter.max = 50, k.max = 8)  # silhouette
+
+#As with the FW-s, the silhouette shows that 2 clusters is the optimal number of clusters, however, this time the 
+#3 clusters value is much closer than before, showing again that the midfielders are more flexible players than the DF and FW
+
+k_mf <- 2
+set.seed(123)
+km_mf <- kmeans(scaled_data_mf, centers = k_mf, nstart = 25)
+table(km_mf$cluster)
+#This split its close to half and half which we find curious
+
+fviz_cluster(
+  km_mf, data = scaled_data_mf,
+  geom = c("point"),
+  repel = TRUE,
+  show.clust.cent = TRUE
+)
+#We can see in the plot that the dimension 1 is making nearly entirely the split
+
+prepared_data_mf %>%
+  mutate(cluster = km_mf$cluster) %>%
+  group_by(cluster) %>%
+  summarise(across(everything(), mean)) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  print(width = Inf) #AVG. of each variable for each cluster, to see what defines each profile. 
+
+# a few players of each cluster
+data.frame(player = player_names_mf, cluster = km_mf$cluster) %>%
+  group_by(cluster) %>%
+  slice_head(n = 8)
+
+# hierarchical clustering and comparison
+dist_mf <- dist(scaled_data_mf, method = "euclidean")
+hc_mf <- hclust(dist_mf, method = "ward.D2")
+fviz_dend(hc_mf, k = 2, show_labels = FALSE, main = "Dendrogram - midfielders") + theme(legend.position = "none")
+hc_clusters_mf <- cutree(hc_mf, k = 2)
+table(kmeans = km_mf$cluster, hclust = hc_clusters_mf)
+mean(silhouette(km_mf$cluster, dist_mf)[, 3])
+mean(silhouette(hc_clusters_mf, dist_mf)[, 3])
+
+#676767 haure berdin, etzakit zerdan
+adjustedRandIndex(km_mf$cluster, hc_clusters_mf)
+
+#kmeans 1 -> hclust 2 = playmakers / holding midfielders, in this cluster we find a more conservative/ defensive profile
+#kmeans 2 -> hclustt 1 = ofensive midfielders or wingers in this clusters we find the ofensive ones
+# Both methods agree on the attackers and playmakers
+
+##### defenders
+prepared_data_df <- cleaned_data %>% 
+  filter(str_detect(pos, "^DF")) %>%
+  select(all_of(pca_vars)) %>%
+  as.data.frame()
+
+
+player_names_df <- cleaned_data %>%
+  filter(str_detect(pos, "^DF")) %>%
+  pull(player)
+
+rownames(prepared_data_df) = make.unique(player_names_df)
+#so that names appear next to every point instead of row IDs.
+
+scaled_data_df <- scale(prepared_data_df)
+set.seed(123)
+fviz_nbclust(scaled_data_df, kmeans, method = "wss", nstart = 25, k.max = 8)         # elbow
+set.seed(123)
+fviz_nbclust(scaled_data_df, kmeans, method = "silhouette", nstart = 25, k.max = 8)  # silhouette
+
+#Same as with the previous positions, k = 2 is the best approach
+
+k_df <- 2
+set.seed(123)
+km_df <- kmeans(scaled_data_df, centers = k_df, nstart = 25)
+table(km_df$cluster)
+
+
+
+fviz_cluster(
+  km_df,
+  data = scaled_data_df, 
+  geom = c("point"),
+  repel = TRUE,
+  show.clust.cent = TRUE
+)
+prepared_data_df %>%
+  mutate(cluster = km_df$cluster) %>%
+  group_by(cluster) %>%
+  summarise(across(everything(), mean)) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  print(width = Inf) #AVG. of each variable for each cluster, to see what defines each profile. 
+
+# a few players of each cluster
+data.frame(player = player_names_df, cluster = km_df$cluster) %>%
+  group_by(cluster) %>%
+  slice_head(n = 8)
+
+# hierarchical clustering and comparison
+dist_df <- dist(scaled_data_df, method = "euclidean")
+hc_df <- hclust(dist_df, method = "ward.D2")
+fviz_dend(hc_df, k = 2, show_labels = FALSE, main = "Dendrogram - defenders") +
+  theme(legend.position = "none")
+hc_clusters_df <- cutree(hc_df, k = 2)
+table(kmeans = km_df$cluster, hclust = hc_clusters_df)
+mean(silhouette(km_df$cluster, dist_df)[, 3])
+mean(silhouette(hc_clusters_df, dist_df)[, 3])
+adjustedRandIndex(km_df$cluster, hc_clusters_df)
+
+#kmeans 1 -> hclust 2 = classic centre-backs (most clearances 5.64, aerial duels 58.3%).
+#kmeans 2 -> hclust 1 = ball-playing defenders, here we can find players with higher values on the offensive stats
+#(accurateFinalThirdPasses_p90 9.93, successfulDribbles_p90 0.67 and etc),
+# 
+# Both methods agree again in both of the groups but as with the previous positions there are some outliers.
 
 
