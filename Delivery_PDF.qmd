@@ -1,7 +1,13 @@
 ---
 title: "Clustering football player profiles"
 author: "Paul Cendoya, Aner Fernandez, Jon Temprano, Iker Zabala"
-format: typst
+format:
+  pdf:
+    fig-pos: "H"
+    include-in-header:
+      text: |
+        \usepackage{float}
+        \floatplacement{table}{H}
 number-sections: true
 execute:
   echo: false
