@@ -366,8 +366,9 @@ ggplot(datos_pca, aes(x = PC1, y = PC2, color = pos)) +
 # so being a MF does not determine your playing style.
 # PC2 shows different types of players inside the same position (e.g. creators vs finishers).
 
-#While traditional positions give us a good starting point, the heavy overlap between players shows that position labels alone are not enough. 
-#Therefore, the logical next step is to use K-Means clustering to discover the actual playing styles in the data, without telling the algorithm their positions in advance.
+#While traditional positions give us a good starting point, the heavy overlap between players shows that position
+#labels alone are not enough. Therefore, the logical next step is to use K-Means clustering to discover the actual
+#playing styles in the data, without telling the algorithm their positions in advance.
 
 
 #### K-MEANS (all players)
