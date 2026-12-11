@@ -60,7 +60,7 @@ knitr::kable(format = "latex", booktabs = TRUE, data.frame(Step = c("Initial pla
                                  "At least 900 minutes", "Consistent SofaScore minutes",
                                  "No duplicated names"),
                         Players = as.numeric(funnel[1:5])),
-             caption = "Players kept after each cleaning step")
+             caption = "Players kept after each cleaning step(lines 161-214)")
 ```
 
 After these steps, we end up with `r nrow(cleaned_data)` outfield players (`r sum(cleaned_data$pos == "DF")` defenders, `r sum(cleaned_data$pos == "MF")` midfielders and `r sum(cleaned_data$pos == "FW")` forwards), described by `r length(performance_vars)` performance variables.
@@ -78,7 +78,7 @@ Before getting into modeling, we inspected the distribution of key defensive and
 ```{r}
 #| fig-height: 3
 #| fig-width: 7
-#| fig-cap: "Two variables by position"
+#| fig-cap: "Two variables by position (lines 250-267)"
 library(gridExtra)
 p1 <- ggplot(cleaned_data, aes(x = pos, y = clearances_p90, fill = pos)) +
   geom_boxplot() + labs(x = "Position", y = "Clearances per 90") +
@@ -103,14 +103,14 @@ After this filtering, we retained `r length(pca_vars)` variables. Running PCA wi
 ```{r}
 #| fig-height: 3
 #| fig-width: 6
-#| fig-cap: "Scree plot: variance explained by each component"
+#| fig-cap: "Scree plot: variance explained by each component (lines 278-337)"
 fviz_eig(pca, ncp = 10, addlabels = TRUE, main = "") + ylim(0, 35)
 ```
 
 ```{r}
 #| fig-height: 4.2
 #| fig-width: 6
-#| fig-cap: "The 12 variables that contribute most to PC1 and PC2"
+#| fig-cap: "The 12 variables that contribute most to PC1 and PC2 (lines 278-344)"
 fviz_pca_var(pca, select.var = list(contrib = 12), repel = TRUE, title = "",
              labelsize = 3, col.var = "steelblue")
 ```
@@ -127,7 +127,7 @@ We applied K-means clustering to the `r n_pcs` principal components that we reta
 ```{r}
 #| fig-height: 3
 #| fig-width: 7
-#| fig-cap: "Elbow (left) and silhouette (right) for k-means with all players"
+#| fig-cap: "Elbow (left) and silhouette (right) for k-means with all players (lines 366-375)"
 set.seed(123)
 e <- fviz_nbclust(datos_kmeans, kmeans, method = "wss", nstart = 25, k.max = 10) + labs(title = "")
 set.seed(123)
@@ -143,7 +143,7 @@ As PC1 mainly separates the positions, we also did the clustering separately for
 
 ## Hierarchical clustering
 
-Inside each position we compared k-means with hierarchical clustering, using the same standardized data, Euclidean distance and the same number of groups. We used **Ward linkage**: at each step it joins the two groups that increase the within-cluster sum of squares the least. This is the same thing k-means tries to minimise, so both methods have the same goal, and the differences come from the way they build the groups (k-means moves players between groups until nothing improves, while Ward joins groups step by step and never undoes a join).
+Inside each position we compared k-means with hierarchical clustering, using the same standardized data, Euclidean distance and the same number of groups. We first tried simple complete and average linkage and we got one huge cluster and the remaining two were tiny, so we finally used **Ward linkage**: at each step it joins the two groups that increase the within-cluster sum of squares the least. This is the same thing k-means tries to minimise, so both methods have the same goal, and the differences come from the way they build the groups (k-means moves players between groups until nothing improves, while Ward joins groups step by step and never undoes a join).
 
 To compare k-means and Ward we used a cross-table of both clusterings, the average silhouette of each method and the **Adjusted Rand Index (ARI)**. The ARI tells us how similar two clusterings are: it is 1 if they are the same and around 0 if the agreement is just by chance.
 
@@ -161,7 +161,7 @@ First we built a full tree with `cp = 0`, and then we chose the complexity param
 ```{r}
 #| fig-height: 3.5
 #| fig-width: 6
-#| fig-cap: "Cross-validation error for each value of cp"
+#| fig-cap: "Cross-validation error for each value of cp (lines 670-696)"
 plotcp(tree_full)
 ```
 
@@ -192,7 +192,7 @@ The next two tables show the k-means clusters against the positions and the aver
 ```{r}
 cluster_names <- c("1" = "Finishers", "2" = "Creators", "3" = "Defensive")
 knitr::kable(format = "latex", booktabs = TRUE, table(Position = cleaned_data$pos, Cluster = cluster_names[as.character(km$cluster)]),
-             caption = "K-means clusters (k = 3) against positions")
+             caption = "K-means clusters (k = 3) against positions (lines 380-386)")
 ```
 
 ```{r}
@@ -219,7 +219,7 @@ knitr::kable(format = "latex", booktabs = TRUE, profile_table(cleaned_data, clus
 
 ```{r}
 #| fig-height: 3.8
-#| fig-cap: "K-means clusters on the first two principal components"
+#| fig-cap: "K-means clusters on the first two principal components (lines 386-420)"
 ggplot(cleaned_data, aes(x = PC1, y = PC2, color = cluster_names[as.character(km$cluster)])) +
   geom_point(size = 1.5, alpha = 0.7) +
   stat_ellipse(level = 0.68, linetype = "dashed") +
@@ -241,7 +241,7 @@ df_names <- c("Centre-backs", "Full-backs")
 knitr::kable(format = "latex", booktabs = TRUE, rbind(profile_table(prepared_data_fw, fw_names[km_fw$cluster]),
                    profile_table(prepared_data_mf, mf_names[km_mf$cluster]),
                    profile_table(prepared_data_df, df_names[km_df$cluster])),
-             caption = "K-means profiles inside each position (k = 2)")
+             caption = "K-means profiles inside each position (k = 2) (lines 421-636)")
 ```
 
 We named the clusters of each position by looking at their averages (table above) and at some of the players in each one:
@@ -266,7 +266,7 @@ comparison <- data.frame(
                              sum(apply(table(km_mf$cluster, hc_clusters_mf), 1, max)) / length(km_mf$cluster),
                              sum(apply(table(km_df$cluster, hc_clusters_df), 1, max)) / length(km_df$cluster)),
   check.names = FALSE)
-knitr::kable(format = "latex", booktabs = TRUE, comparison, digits = 2, caption = "Comparison of k-means and Ward inside each position")
+knitr::kable(format = "latex", booktabs = TRUE, comparison, digits = 2, caption = "Comparison of K-means and Hclust inside each position (lines 421-636)")
 ```
 
 Both methods find practically the same two profiles in every position: around 90% of the players are in the same group with k-means and with Ward, and the ARI goes from `r round(min(comparison[["ARI k-means vs Ward"]]), 2)` to `r round(max(comparison[["ARI k-means vs Ward"]]), 2)`. K-means has a slightly higher silhouette in the three positions, which makes sense because it keeps moving players between groups until they are as compact as possible, while Ward cannot undo a join. The players that change group are the ones in between the two profiles; for example, with forwards Ward puts some more players in the creative group. The silhouettes are low (below 0.25), so even inside a position the two profiles overlap.
@@ -274,7 +274,7 @@ Both methods find practically the same two profiles in every position: around 90
 ```{r}
 #| fig-height: 3
 #| fig-width: 7
-#| fig-cap: "Ward dendrograms cut into 2 groups: forwards, midfielders and defenders"
+#| fig-cap: "Ward dendrograms cut into 2 groups: forwards, midfielders and defenders (lines 421-636)"
 grid.arrange(
   fviz_dend(hc_fw, k = 2, show_labels = FALSE, main = "Forwards") + theme(legend.position = "none"),
   fviz_dend(hc_mf, k = 2, show_labels = FALSE, main = "Midfielders") + theme(legend.position = "none"),
@@ -297,7 +297,7 @@ knitr::kable(format = "latex", booktabs = TRUE, data.frame(
           adjustedRandIndex(km_mf$cluster[no_bundes_mf], km_mf_2l$cluster),
           adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster)),
   check.names = FALSE), digits = 2,
-  caption = "Players that keep their k-means group when the Bundesliga is removed")
+  caption = "Players that keep their k-means group when the Bundesliga is removed (lines 639-667)")
 ```
 
 When we remove the Bundesliga, almost all players stay in the same cluster. The ARI is `r round(adjustedRandIndex(km_df$cluster[no_bundes_df], km_df_2l$cluster), 2)` for defenders and `r round(adjustedRandIndex(km_fw$cluster[no_bundes_fw], km_fw_2l$cluster), 2)` for forwards, and a bit lower for midfielders (`r round(adjustedRandIndex(km_mf$cluster[no_bundes_mf], km_mf_2l$cluster), 2)`), which again are the most mixed position. So the profiles do not really depend on the leagues we use, and we decided to keep the three leagues because we have more players.
@@ -309,28 +309,28 @@ knitr::kable(format = "latex", booktabs = TRUE,
              data.frame(Model = c("Baseline (always MF)", "Pruned tree", "Pruned tree", "Full tree"),
                         Set = c("Test", "Train", "Test", "Test"),
                         Accuracy = round(c(baseline, acc_train, acc_test, acc_full), 3)),
-             caption = "Accuracy of the classification tree")
+             caption = "Accuracy of the classification tree (lines 670-723)")
 ```
 
 The pruned tree has an accuracy of `r pct(acc_test)`% on the test set, much better than the `r pct(baseline)`% of the baseline. On the train set it gets `r pct(acc_train)`%, very close to the test result, so the tree is not overfitted. The full tree gets `r pct(acc_full)`% on the test set, a bit more, but it needs more splits. We think the pruned tree is better because it is simpler and easier to interpret, and the difference is small.
 
 ```{r}
 knitr::kable(format = "latex", booktabs = TRUE, table(Real = test_data$pos, Predicted = pred_test),
-             caption = "Confusion matrix of the pruned tree (test set)")
+             caption = "Confusion matrix of the pruned tree (test set) (line 704)")
 ```
 
 ```{r}
 knitr::kable(format = "latex", booktabs = TRUE,
              f1_tab,
              caption = "Precision, recall and F1 for each position (test set)")
-```
+``` 
 
 In the confusion matrix we can see that the tree almost never confuses a defender with a forward (only once). Almost all the mistakes have a midfielder involved, which fits with what we saw in the clustering. The F1-score is similar for the three positions (between `r round(min(cm$byClass[, "F1"]), 2)` and `r round(max(cm$byClass[, "F1"]), 2)`), so the tree also works reasonably well for forwards even though they are the smallest group.
 
 ```{r}
 #| fig-height: 4.5
 #| fig-width: 7.5
-#| fig-cap: "Pruned classification tree"
+#| fig-cap: "Pruned classification tree (line 704)"
 rpart.plot(tree_pruned)
 ```
 
