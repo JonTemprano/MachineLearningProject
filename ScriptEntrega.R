@@ -632,17 +632,17 @@ mean(silhouette(hc_clusters_df, dist_df)[, 3])
 
 no_bundes_fw <- !str_detect(cleaned_data$league[cleaned_data$pos == "FW"], "Bundesliga")
 set.seed(123)
-km_fw_2l <- kmeans(scale(prepared_data_fw[no_bundes_fw, ]), centers = 2, nstart = 25)
+km_fw_2l <- kmeans(scale(prepared_data_fw[no_bundes_fw, ]), centers = k_fw, nstart = 25)
 table(three_leagues = km_fw$cluster[no_bundes_fw], two_leagues = km_fw_2l$cluster)
 
 no_bundes_mf <- !str_detect(cleaned_data$league[cleaned_data$pos == "MF"], "Bundesliga")
 set.seed(123)
-km_mf_2l <- kmeans(scale(prepared_data_mf[no_bundes_mf, ]), centers = 2, nstart = 25)
+km_mf_2l <- kmeans(scale(prepared_data_mf[no_bundes_mf, ]), centers = k_mf, nstart = 25)
 table(three_leagues = km_mf$cluster[no_bundes_mf], two_leagues = km_mf_2l$cluster)
 
 no_bundes_df <- !str_detect(cleaned_data$league[cleaned_data$pos == "DF"], "Bundesliga")
 set.seed(123)
-km_df_2l <- kmeans(scale(prepared_data_df[no_bundes_df, ]), centers = 2, nstart = 25)
+km_df_2l <- kmeans(scale(prepared_data_df[no_bundes_df, ]), centers = k_df, nstart = 25)
 table(three_leagues = km_df$cluster[no_bundes_df], two_leagues = km_df_2l$cluster)
 
 # Same check as one number per position (ARI close to 1 = profiles do not change)
